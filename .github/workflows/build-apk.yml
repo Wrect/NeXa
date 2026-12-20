@@ -67,7 +67,7 @@ jobs:
           NEXA_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           KEYSTORE_PATH="$RUNNER_TEMP/nexa_release.jks"
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           export NEXA_KEYSTORE_PATH="$KEYSTORE_PATH"
           gradle assembleRelease --no-daemon --stacktrace
 
