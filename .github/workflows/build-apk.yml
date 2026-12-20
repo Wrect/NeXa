@@ -70,7 +70,10 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           export NEXA_KEYSTORE_PATH="$KEYSTORE_PATH"
           gradle assembleRelease --no-daemon --stacktrace
-          rm -f "$KEYSTORE_PATH"
+
+      - name: Cleanup Temporary Keystore
+        if: always() && steps.signing_check.outputs.has_signing == 'true'
+        run: rm -f "$RUNNER_TEMP/nexa_release.jks"
 
       - name: Upload Release APK Artifact
         if: steps.signing_check.outputs.has_signing == 'true'
