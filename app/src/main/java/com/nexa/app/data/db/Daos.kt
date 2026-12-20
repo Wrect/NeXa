@@ -12,8 +12,8 @@ interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY isSystem DESC, name ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 
-    @Query("SELECT * FROM categories")
-    suspend fun getAllNow(): List<CategoryEntity>
+    @Query("SELECT * FROM categories ORDER BY isSystem DESC, name ASC")
+    suspend fun getAll(): List<CategoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(category: CategoryEntity)
@@ -23,6 +23,9 @@ interface CategoryDao {
 
     @Query("DELETE FROM categories WHERE id = :id AND isSystem = 0")
     suspend fun deleteCustom(id: String)
+
+    @Query("DELETE FROM categories WHERE isSystem = 0")
+    suspend fun deleteAllCustom()
 }
 
 @Dao
@@ -30,8 +33,8 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY isPinned DESC, sortOrder ASC, createdAtEpochMs ASC")
     fun observeAll(): Flow<List<TaskEntity>>
 
-    @Query("SELECT * FROM tasks")
-    suspend fun getAllNow(): List<TaskEntity>
+    @Query("SELECT * FROM tasks ORDER BY isPinned DESC, sortOrder ASC, createdAtEpochMs ASC")
+    suspend fun getAll(): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): TaskEntity?
@@ -42,14 +45,11 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(tasks: List<TaskEntity>)
 
-    @Update
-    suspend fun update(task: TaskEntity)
+    @Query("UPDATE tasks SET categoryId = :fallbackCategoryId WHERE categoryId = :deletedCategoryId")
+    suspend fun reassignCategory(deletedCategoryId: String, fallbackCategoryId: String = "cat_general")
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteById(id: String)
-
-    @Query("UPDATE tasks SET categoryId = :replacementId WHERE categoryId = :oldCategoryId")
-    suspend fun reassignCategory(oldCategoryId: String, replacementId: String)
 
     @Query("DELETE FROM tasks")
     suspend fun deleteAll()
@@ -60,11 +60,11 @@ interface SubtaskDao {
     @Query("SELECT * FROM subtasks ORDER BY sortOrder ASC")
     fun observeAll(): Flow<List<SubtaskEntity>>
 
+    @Query("SELECT * FROM subtasks ORDER BY sortOrder ASC")
+    suspend fun getAll(): List<SubtaskEntity>
+
     @Query("SELECT * FROM subtasks WHERE taskId = :taskId ORDER BY sortOrder ASC")
     suspend fun getForTask(taskId: String): List<SubtaskEntity>
-
-    @Query("SELECT * FROM subtasks")
-    suspend fun getAllNow(): List<SubtaskEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(subtask: SubtaskEntity)
@@ -72,11 +72,11 @@ interface SubtaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(subtasks: List<SubtaskEntity>)
 
-    @Query("DELETE FROM subtasks WHERE id = :id")
-    suspend fun deleteById(id: String)
-
     @Query("DELETE FROM subtasks WHERE taskId = :taskId")
     suspend fun deleteForTask(taskId: String)
+
+    @Query("DELETE FROM subtasks WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM subtasks")
     suspend fun deleteAll()
@@ -87,11 +87,11 @@ interface TaskCompletionDao {
     @Query("SELECT * FROM task_completions")
     fun observeAll(): Flow<List<TaskCompletionEntity>>
 
+    @Query("SELECT * FROM task_completions")
+    suspend fun getAll(): List<TaskCompletionEntity>
+
     @Query("SELECT * FROM task_completions WHERE taskId = :taskId AND date = :date LIMIT 1")
     suspend fun get(taskId: String, date: String): TaskCompletionEntity?
-
-    @Query("SELECT * FROM task_completions")
-    suspend fun getAllNow(): List<TaskCompletionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(completion: TaskCompletionEntity)
@@ -109,7 +109,7 @@ interface TaskDayNoteDao {
     fun observeAll(): Flow<List<TaskDayNoteEntity>>
 
     @Query("SELECT * FROM task_day_notes")
-    suspend fun getAllNow(): List<TaskDayNoteEntity>
+    suspend fun getAll(): List<TaskDayNoteEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: TaskDayNoteEntity)
@@ -126,14 +126,14 @@ interface TaskDayNoteDao {
 
 @Dao
 interface TaskHistoryDao {
+    @Query("SELECT * FROM task_history ORDER BY timestampEpochMs DESC")
+    fun observeAll(): Flow<List<TaskHistoryEntity>>
+
     @Query("SELECT * FROM task_history WHERE taskId = :taskId ORDER BY timestampEpochMs DESC")
     fun observeForTask(taskId: String): Flow<List<TaskHistoryEntity>>
 
     @Query("SELECT * FROM task_history ORDER BY timestampEpochMs DESC")
-    fun observeAll(): Flow<List<TaskHistoryEntity>>
-
-    @Query("SELECT * FROM task_history ORDER BY timestampEpochMs DESC")
-    suspend fun getAllNow(): List<TaskHistoryEntity>
+    suspend fun getAll(): List<TaskHistoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: TaskHistoryEntity)
@@ -150,8 +150,8 @@ interface DailyNoteDao {
     @Query("SELECT * FROM daily_notes ORDER BY date DESC")
     fun observeAll(): Flow<List<DailyNoteEntity>>
 
-    @Query("SELECT * FROM daily_notes")
-    suspend fun getAllNow(): List<DailyNoteEntity>
+    @Query("SELECT * FROM daily_notes ORDER BY date DESC")
+    suspend fun getAll(): List<DailyNoteEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: DailyNoteEntity)
@@ -168,8 +168,11 @@ interface PersonalNoteDao {
     @Query("SELECT * FROM personal_notes ORDER BY isPinned DESC, updatedAtEpochMs DESC")
     fun observeAll(): Flow<List<PersonalNoteEntity>>
 
-    @Query("SELECT * FROM personal_notes")
-    suspend fun getAllNow(): List<PersonalNoteEntity>
+    @Query("SELECT * FROM personal_notes ORDER BY isPinned DESC, updatedAtEpochMs DESC")
+    suspend fun getAll(): List<PersonalNoteEntity>
+
+    @Query("SELECT * FROM personal_notes WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PersonalNoteEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: PersonalNoteEntity)
@@ -186,11 +189,11 @@ interface PersonalNoteDao {
 
 @Dao
 interface GoalDao {
-    @Query("SELECT * FROM goals ORDER BY isCompleted ASC, targetDate ASC")
+    @Query("SELECT * FROM goals ORDER BY targetDate ASC, createdAtEpochMs ASC")
     fun observeAll(): Flow<List<GoalEntity>>
 
-    @Query("SELECT * FROM goals")
-    suspend fun getAllNow(): List<GoalEntity>
+    @Query("SELECT * FROM goals ORDER BY targetDate ASC, createdAtEpochMs ASC")
+    suspend fun getAll(): List<GoalEntity>
 
     @Query("SELECT * FROM goals WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): GoalEntity?
@@ -201,6 +204,9 @@ interface GoalDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(goals: List<GoalEntity>)
 
+    @Query("UPDATE goals SET categoryId = :fallbackCategoryId WHERE categoryId = :deletedCategoryId")
+    suspend fun reassignCategory(deletedCategoryId: String, fallbackCategoryId: String = "cat_general")
+
     @Query("DELETE FROM goals WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -210,11 +216,11 @@ interface GoalDao {
 
 @Dao
 interface GoalMilestoneDao {
-    @Query("SELECT * FROM goal_milestones ORDER BY targetDate ASC, sortOrder ASC")
+    @Query("SELECT * FROM goal_milestones ORDER BY sortOrder ASC")
     fun observeAll(): Flow<List<GoalMilestoneEntity>>
 
-    @Query("SELECT * FROM goal_milestones")
-    suspend fun getAllNow(): List<GoalMilestoneEntity>
+    @Query("SELECT * FROM goal_milestones ORDER BY sortOrder ASC")
+    suspend fun getAll(): List<GoalMilestoneEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(milestone: GoalMilestoneEntity)
@@ -222,53 +228,56 @@ interface GoalMilestoneDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(milestones: List<GoalMilestoneEntity>)
 
-    @Query("DELETE FROM goal_milestones WHERE id = :id")
-    suspend fun deleteById(id: String)
-
     @Query("DELETE FROM goal_milestones WHERE goalId = :goalId")
     suspend fun deleteForGoal(goalId: String)
+
+    @Query("DELETE FROM goal_milestones WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM goal_milestones")
     suspend fun deleteAll()
 }
 
 @Dao
-interface DetoxDao {
+interface DetoxHabitDao {
     @Query("SELECT * FROM detox_habits ORDER BY createdAtEpochMs ASC")
-    fun observeHabits(): Flow<List<DetoxHabitEntity>>
+    fun observeAll(): Flow<List<DetoxHabitEntity>>
 
-    @Query("SELECT * FROM detox_logs ORDER BY timestampEpochMs DESC")
-    fun observeLogs(): Flow<List<DetoxLogEntity>>
+    @Query("SELECT * FROM detox_habits ORDER BY createdAtEpochMs ASC")
+    suspend fun getAll(): List<DetoxHabitEntity>
 
-    @Query("SELECT * FROM detox_habits")
-    suspend fun getHabitsNow(): List<DetoxHabitEntity>
-
-    @Query("SELECT * FROM detox_logs")
-    suspend fun getLogsNow(): List<DetoxLogEntity>
+    @Query("SELECT * FROM detox_habits WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): DetoxHabitEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertHabit(habit: DetoxHabitEntity)
+    suspend fun upsert(habit: DetoxHabitEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertHabits(habits: List<DetoxHabitEntity>)
+    suspend fun upsertAll(habits: List<DetoxHabitEntity>)
 
     @Query("DELETE FROM detox_habits WHERE id = :id")
-    suspend fun deleteHabit(id: String)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLog(log: DetoxLogEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertLogs(logs: List<DetoxLogEntity>)
-
-    @Query("DELETE FROM detox_logs WHERE habitId = :habitId")
-    suspend fun deleteLogsForHabit(habitId: String)
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM detox_habits")
-    suspend fun deleteAllHabits()
+    suspend fun deleteAll()
+}
+
+@Dao
+interface DetoxLogDao {
+    @Query("SELECT * FROM detox_logs ORDER BY timestampEpochMs DESC")
+    fun observeAll(): Flow<List<DetoxLogEntity>>
+
+    @Query("SELECT * FROM detox_logs ORDER BY timestampEpochMs DESC")
+    suspend fun getAll(): List<DetoxLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(log: DetoxLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(logs: List<DetoxLogEntity>)
 
     @Query("DELETE FROM detox_logs")
-    suspend fun deleteAllLogs()
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -276,8 +285,8 @@ interface DailyAnchorDao {
     @Query("SELECT * FROM daily_anchors ORDER BY sortOrder ASC")
     fun observeAll(): Flow<List<DailyAnchorEntity>>
 
-    @Query("SELECT * FROM daily_anchors")
-    suspend fun getAllNow(): List<DailyAnchorEntity>
+    @Query("SELECT * FROM daily_anchors ORDER BY sortOrder ASC")
+    suspend fun getAll(): List<DailyAnchorEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(anchor: DailyAnchorEntity)
@@ -298,8 +307,11 @@ interface LegacyMetadataDao {
     fun observe(): Flow<LegacyMetadataEntity?>
 
     @Query("SELECT * FROM legacy_metadata WHERE id = 'singleton' LIMIT 1")
-    suspend fun getNow(): LegacyMetadataEntity?
+    suspend fun get(): LegacyMetadataEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(metadata: LegacyMetadataEntity)
+    suspend fun upsert(meta: LegacyMetadataEntity)
+
+    @Query("DELETE FROM legacy_metadata")
+    suspend fun deleteAll()
 }

@@ -1,8 +1,6 @@
 package com.nexa.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,8 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GridView
@@ -37,7 +39,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -46,11 +50,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -65,251 +66,233 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.nexa.app.data.db.PersonalNoteEntity
 import com.nexa.app.domain.LogicalDayEngine
-import com.nexa.app.domain.NoteTimeFilter
 import com.nexa.app.domain.PersonalNoteChecklistItem
+import com.nexa.app.domain.PersonalNoteUiModel
+import com.nexa.app.domain.PersonalNotesFilterState
 import com.nexa.app.ui.components.ColorPickerDialog
-import com.nexa.app.ui.components.CompactBadge
-import com.nexa.app.ui.components.formatEpochTimestamp
-import com.nexa.app.ui.components.formatPrettyDate
-import com.nexa.app.ui.theme.LocalNexaColors
-import com.nexa.app.ui.theme.NexaColorUtils
-import com.nexa.app.ui.viewmodel.NexaUiState
-import com.nexa.app.ui.viewmodel.NexaViewModel
-import com.nexa.app.ui.viewmodel.PersonalNotesFilterState
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
+import com.nexa.app.ui.components.NexaDatePickerField
+import com.nexa.app.ui.theme.ColorUtils
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-private val noteJson = Json { ignoreUnknownKeys = true }
-
-private fun decodeChecklist(raw: String): List<PersonalNoteChecklistItem> = try {
-    if (raw.isBlank() || raw == "[]") emptyList()
-    else noteJson.decodeFromString<List<PersonalNoteChecklistItem>>(raw)
-} catch (_: Exception) {
-    emptyList()
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PersonalNotesScreen(
-    uiState: NexaUiState,
+    notes: List<PersonalNoteUiModel>,
     filter: PersonalNotesFilterState,
-    viewModel: NexaViewModel,
-    onClose: () -> Unit
+    isGridMode: Boolean,
+    onUpdateFilter: ((PersonalNotesFilterState) -> PersonalNotesFilterState) -> Unit,
+    onToggleGridMode: (Boolean) -> Unit,
+    onSaveNote: (
+        id: String?,
+        title: String,
+        body: String,
+        checklist: List<PersonalNoteChecklistItem>,
+        labelsCsv: String,
+        isPinned: Boolean,
+        pinnedCalendarDate: String?,
+        pinColorHex: String?
+    ) -> Unit,
+    onToggleChecklistItem: (PersonalNoteUiModel, String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onBack: () -> Unit
 ) {
-    val nexa = LocalNexaColors.current
-    val isGrid = uiState.settings.personalNotesGridView
-    var editingNote by remember { mutableStateOf<PersonalNoteEntity?>(null) }
+    var editingNote by remember { mutableStateOf<PersonalNoteUiModel?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val allLabels = remember(uiState.personalNotes) {
-        uiState.personalNotes
-            .flatMap { it.labelsCsv.split(",") }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .sorted()
+    val allLabels = remember(notes) {
+        notes.flatMap { it.labels }.distinct().sorted()
     }
+    val today = remember { LogicalDayEngine.currentLogicalDate() }
 
-    val filteredNotes = remember(uiState.personalNotes, filter) {
-        val today = LogicalDayEngine.currentLogicalDate()
-        uiState.personalNotes.filter { note ->
-            if (filter.onlyCalendarPinned && note.pinnedCalendarDate.isNullOrBlank()) return@filter false
-            if (!filter.labelFilter.isNullOrBlank()) {
-                val labels = note.labelsCsv.split(",").map { it.trim() }
-                if (labels.none { it.equals(filter.labelFilter, ignoreCase = true) }) return@filter false
-            }
-            if (!filter.colorFilter.isNullOrBlank() && !note.pinColorHex.equals(filter.colorFilter, ignoreCase = true)) {
-                return@filter false
-            }
-            if (filter.searchQuery.isNotBlank()) {
-                val q = filter.searchQuery.trim().lowercase()
-                val hay = "${note.title} ${note.body} ${note.labelsCsv} ${note.checklistJson} ${note.pinnedCalendarDate ?: ""}".lowercase()
-                if (!hay.contains(q)) return@filter false
-            }
+    val filtered = remember(notes, filter, today) {
+        notes.filter { note ->
+            val q = filter.searchQuery.trim()
+            val matchesQuery = q.isEmpty() ||
+                note.entity.title.contains(q, ignoreCase = true) ||
+                note.decryptedBody.contains(q, ignoreCase = true) ||
+                note.labels.any { it.contains(q, ignoreCase = true) }
 
-            val noteDate = Instant.ofEpochMilli(note.updatedAtEpochMs)
-                .atZone(ZoneId.systemDefault()).toLocalDate()
-            when (filter.timeFilter) {
-                NoteTimeFilter.ALL -> true
-                NoteTimeFilter.TODAY -> noteDate == today
-                NoteTimeFilter.THIS_WEEK -> !noteDate.isBefore(today.minusDays(6))
-                NoteTimeFilter.THIS_MONTH -> noteDate.year == today.year && noteDate.month == today.month
-                NoteTimeFilter.CUSTOM -> {
-                    val s = LogicalDayEngine.parseDate(filter.customStartDate)
-                    val e = LogicalDayEngine.parseDate(filter.customEndDate)
-                    (s == null || !noteDate.isBefore(s)) && (e == null || !noteDate.isAfter(e))
+            val matchesPinned = !filter.calendarPinnedOnly || !note.entity.pinnedCalendarDate.isNullOrBlank()
+            val matchesLabel = filter.labelFilter == null || filter.labelFilter in note.labels
+
+            val noteDate = Instant.ofEpochMilli(note.entity.updatedAtEpochMs)
+                .atZone(ZoneId.systemDefault())
+                .toLocalDate()
+            val matchesPeriod = when (filter.period) {
+                "TODAY" -> noteDate == today
+                "WEEK" -> !noteDate.isBefore(today.minusDays(7))
+                "MONTH" -> !noteDate.isBefore(today.minusDays(30))
+                "CUSTOM" -> {
+                    val start = LogicalDayEngine.parseDateOrNull(filter.customStartDate)
+                    val end = LogicalDayEngine.parseDateOrNull(filter.customEndDate)
+                    (start == null || !noteDate.isBefore(start)) &&
+                        (end == null || !noteDate.isAfter(end))
                 }
+                else -> true
             }
+            matchesQuery && matchesPinned && matchesLabel && matchesPeriod
         }
     }
 
     Scaffold(
-        containerColor = nexa.pageBg,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Personal Notes", style = MaterialTheme.typography.titleMedium)
-                        Text("Standalone · Isolated from Daily Notes", fontSize = 11.sp, color = nexa.textMuted)
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.togglePersonalNotesLayout() }) {
-                        Icon(
-                            if (isGrid) Icons.Default.ViewAgenda else Icons.Default.GridView,
-                            contentDescription = "Toggle List / Grid"
-                        )
-                    }
-                }
-            )
-        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editingNote = null; showEditor = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Quick Add Note")
+            FloatingActionButton(onClick = {
+                editingNote = null
+                showEditor = true
+            }) {
+                Icon(Icons.Default.Add, contentDescription = "New Personal Note")
             }
         }
-    ) { padding ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(innerPadding)
+                .padding(horizontal = 12.dp)
         ) {
-            // Search bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "Personal Notes (${filtered.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                IconButton(onClick = { onToggleGridMode(!isGridMode) }) {
+                    Icon(
+                        imageVector = if (isGridMode) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                        contentDescription = "Toggle Grid/List"
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = filter.searchQuery,
-                onValueChange = { q -> viewModel.updateNotesFilter { it.copy(searchQuery = q) } },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                placeholder = { Text("Search rants, ideas, checklists, labels...", fontSize = 13.sp) },
+                onValueChange = { q -> onUpdateFilter { it.copy(searchQuery = q) } },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = { Text("Search rants, ideas, labels...") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Unified Top Filter Tabs for Personal Notes
+            Spacer(Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (filter.hasActiveFilter) {
+                if (filter.isActive) {
                     FilterChip(
-                        selected = true,
-                        onClick = { viewModel.clearNotesFilter() },
-                        label = { Text("Clear", fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                        selected = false,
+                        onClick = { onUpdateFilter { PersonalNotesFilterState() } },
+                        label = { Text("Clear") },
+                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                 }
-                NoteTimeFilter.entries.forEach { tf ->
+                listOf("ALL" to "All", "TODAY" to "Today", "WEEK" to "This Week", "MONTH" to "This Month", "CUSTOM" to "Custom Range").forEach { (key, label) ->
                     FilterChip(
-                        selected = filter.timeFilter == tf,
-                        onClick = { viewModel.updateNotesFilter { it.copy(timeFilter = tf) } },
-                        label = { Text(tf.label, fontSize = 11.sp) }
+                        selected = filter.period == key,
+                        onClick = { onUpdateFilter { it.copy(period = key) } },
+                        label = { Text(label) }
                     )
                 }
                 FilterChip(
-                    selected = filter.onlyCalendarPinned,
-                    onClick = { viewModel.updateNotesFilter { it.copy(onlyCalendarPinned = !it.onlyCalendarPinned) } },
-                    label = { Text("Calendar Pinned", fontSize = 11.sp) }
+                    selected = filter.calendarPinnedOnly,
+                    onClick = { onUpdateFilter { it.copy(calendarPinnedOnly = !it.calendarPinnedOnly) } },
+                    label = { Text("Calendar Pinned") }
                 )
                 allLabels.forEach { lbl ->
                     FilterChip(
                         selected = filter.labelFilter == lbl,
-                        onClick = { viewModel.updateNotesFilter { it.copy(labelFilter = if (it.labelFilter == lbl) null else lbl) } },
-                        label = { Text("#$lbl", fontSize = 11.sp) }
+                        onClick = {
+                            onUpdateFilter { it.copy(labelFilter = if (it.labelFilter == lbl) null else lbl) }
+                        },
+                        label = { Text("#$lbl") }
                     )
                 }
             }
 
-            if (filter.timeFilter == NoteTimeFilter.CUSTOM) {
+            if (filter.period == "CUSTOM") {
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = filter.customStartDate,
-                        onValueChange = { v -> viewModel.updateNotesFilter { it.copy(customStartDate = v) } },
-                        label = { Text("From YYYY-MM-DD") },
-                        singleLine = true,
+                    NexaDatePickerField(
+                        label = "From",
+                        selectedDate = filter.customStartDate,
+                        onDateSelected = { d -> onUpdateFilter { it.copy(customStartDate = d) } },
+                        allowClear = true,
+                        onClear = { onUpdateFilter { it.copy(customStartDate = null) } },
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = filter.customEndDate,
-                        onValueChange = { v -> viewModel.updateNotesFilter { it.copy(customEndDate = v) } },
-                        label = { Text("To YYYY-MM-DD") },
-                        singleLine = true,
+                    NexaDatePickerField(
+                        label = "To",
+                        selectedDate = filter.customEndDate,
+                        onDateSelected = { d -> onUpdateFilter { it.copy(customEndDate = d) } },
+                        allowClear = true,
+                        onClear = { onUpdateFilter { it.copy(customEndDate = null) } },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            if (filteredNotes.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = nexa.cardBg,
-                    border = BorderStroke(1.dp, nexa.border),
-                    modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(8.dp))
+
+            if (filtered.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No personal notes yet. Tap + to capture ideas, rants, or checklists.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else if (isGridMode) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No Personal Notes yet", fontWeight = FontWeight.SemiBold, color = nexa.textMuted)
-                        Text("Capture quick ideas, checklists, future plans, or pin notes to calendar dates.", fontSize = 12.sp, color = nexa.textDim)
+                    items(filtered, key = { it.entity.id }) { note ->
+                        PersonalNoteCard(
+                            note = note,
+                            onClick = {
+                                editingNote = note
+                                showEditor = true
+                            },
+                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(note, itemId) },
+                            onDelete = { onDeleteNote(note.entity.id) }
+                        )
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 84.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isGrid) {
-                        items(filteredNotes.chunked(2)) { pair ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                pair.forEach { note ->
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        PersonalNoteCard(
-                                            note = note,
-                                            onClick = { editingNote = note; showEditor = true },
-                                            onToggleChecklistItem = { itemId ->
-                                                val updated = decodeChecklist(note.checklistJson).map {
-                                                    if (it.id == itemId) it.copy(checked = !it.checked) else it
-                                                }
-                                                viewModel.savePersonalNote(note.copy(checklistJson = noteJson.encodeToString(updated)))
-                                            }
-                                        )
-                                    }
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
-                        items(filteredNotes, key = { it.id }) { note ->
-                            PersonalNoteCard(
-                                note = note,
-                                onClick = { editingNote = note; showEditor = true },
-                                onToggleChecklistItem = { itemId ->
-                                    val updated = decodeChecklist(note.checklistJson).map {
-                                        if (it.id == itemId) it.copy(checked = !it.checked) else it
-                                    }
-                                    viewModel.savePersonalNote(note.copy(checklistJson = noteJson.encodeToString(updated)))
-                                }
-                            )
-                        }
+                    items(filtered, key = { it.entity.id }) { note ->
+                        PersonalNoteCard(
+                            note = note,
+                            onClick = {
+                                editingNote = note
+                                showEditor = true
+                            },
+                            onToggleChecklistItem = { itemId -> onToggleChecklistItem(note, itemId) },
+                            onDelete = { onDeleteNote(note.entity.id) }
+                        )
                     }
-                    item { Spacer(Modifier.height(78.dp)) }
                 }
             }
         }
@@ -318,16 +301,19 @@ fun PersonalNotesScreen(
     if (showEditor) {
         PersonalNoteEditorDialog(
             existing = editingNote,
-            onDismiss = { showEditor = false; editingNote = null },
-            onSave = { note ->
-                viewModel.savePersonalNote(note)
+            onDismiss = { showEditor = false },
+            onSave = { title, body, checklist, labelsCsv, isPinned, pinnedDate, pinColor ->
+                onSaveNote(
+                    editingNote?.entity?.id,
+                    title,
+                    body,
+                    checklist,
+                    labelsCsv,
+                    isPinned,
+                    pinnedDate,
+                    pinColor
+                )
                 showEditor = false
-                editingNote = null
-            },
-            onDelete = { id ->
-                viewModel.deletePersonalNote(id)
-                showEditor = false
-                editingNote = null
             }
         )
     }
@@ -336,110 +322,116 @@ fun PersonalNotesScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PersonalNoteCard(
-    note: PersonalNoteEntity,
+    note: PersonalNoteUiModel,
     onClick: () -> Unit,
-    onToggleChecklistItem: (String) -> Unit
+    onToggleChecklistItem: (String) -> Unit,
+    onDelete: () -> Unit
 ) {
-    val nexa = LocalNexaColors.current
-    val fill = note.pinColorHex?.let { NexaColorUtils.parseHexColor(it) }
-    val bg = fill ?: nexa.cardBg
-    val fg = if (fill != null) NexaColorUtils.readableForeground(fill) else MaterialTheme.colorScheme.onSurface
-    val muted = if (fill != null) NexaColorUtils.readableMutedForeground(fill) else nexa.textMuted
-    val checklist = remember(note.checklistJson) { decodeChecklist(note.checklistJson) }
-    val labels = remember(note.labelsCsv) { note.labelsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() } }
+    val formatter = remember {
+        DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
+    }
+    val pinColor = ColorUtils.parseHexOrNull(note.entity.pinColorHex)
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bg,
-        border = BorderStroke(1.dp, if (note.isPinned) MaterialTheme.colorScheme.primary else nexa.border),
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (note.title.isNotBlank()) {
-                    Text(
-                        text = note.title,
-                        color = fg,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                } else {
-                    Text("Quick Note", color = muted, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
-                }
-                if (note.isPinned) {
-                    Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = fg, modifier = Modifier.size(14.dp))
-                }
-            }
-
-            if (note.body.isNotBlank()) {
                 Text(
-                    text = note.body,
-                    color = fg.copy(alpha = 0.9f),
-                    fontSize = 12.5.sp,
-                    maxLines = 6,
-                    overflow = TextOverflow.Ellipsis
+                    text = note.entity.title.ifBlank { "Untitled Note" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-
-            if (checklist.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    checklist.take(5).forEach { item ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.clickable { onToggleChecklistItem(item.id) }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (item.checked) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .border(1.dp, fg.copy(alpha = 0.6f), RoundedCornerShape(3.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.checked) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
-                            }
-                            Text(
-                                text = item.text,
-                                fontSize = 12.sp,
-                                color = if (item.checked) muted else fg,
-                                textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None
-                            )
-                        }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (note.entity.isPinned) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
                     }
                 }
             }
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!note.pinnedCalendarDate.isNullOrBlank()) {
-                    CompactBadge(
-                        text = "Cal: ${formatPrettyDate(note.pinnedCalendarDate)}",
-                        containerColor = Color.Black.copy(alpha = 0.22f),
-                        contentColor = fg
+            if (note.decryptedBody.isNotBlank()) {
+                Text(
+                    text = note.decryptedBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            note.checklist.take(4).forEach { item ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onToggleChecklistItem(item.id) }
+                ) {
+                    Checkbox(
+                        checked = item.isChecked,
+                        onCheckedChange = { onToggleChecklistItem(item.id) },
+                        modifier = Modifier.size(24.dp)
                     )
-                }
-                labels.forEach { lbl ->
-                    CompactBadge(
-                        text = "#$lbl",
-                        containerColor = Color.Black.copy(alpha = 0.16f),
-                        contentColor = fg
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = item.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
                     )
                 }
             }
 
+            if (!note.entity.pinnedCalendarDate.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(pinColor ?: MaterialTheme.colorScheme.secondary)
+                    )
+                    Text(
+                        text = "Pinned to ${note.entity.pinnedCalendarDate}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            if (note.labels.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    note.labels.forEach { lbl ->
+                        Text(
+                            text = "#$lbl",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             Text(
-                text = "Edited ${formatEpochTimestamp(note.updatedAtEpochMs)}",
-                fontSize = 10.sp,
-                color = muted
+                text = "Edited ${formatter.format(Instant.ofEpochMilli(note.entity.updatedAtEpochMs))}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -447,24 +439,32 @@ private fun PersonalNoteCard(
 
 @Composable
 private fun PersonalNoteEditorDialog(
-    existing: PersonalNoteEntity?,
+    existing: PersonalNoteUiModel?,
     onDismiss: () -> Unit,
-    onSave: (PersonalNoteEntity) -> Unit,
-    onDelete: (String) -> Unit
+    onSave: (
+        title: String,
+        body: String,
+        checklist: List<PersonalNoteChecklistItem>,
+        labelsCsv: String,
+        isPinned: Boolean,
+        pinnedCalendarDate: String?,
+        pinColorHex: String?
+    ) -> Unit
 ) {
-    var title by remember { mutableStateOf(existing?.title ?: "") }
-    var body by remember { mutableStateOf(existing?.body ?: "") }
-    var labelsCsv by remember { mutableStateOf(existing?.labelsCsv ?: "") }
-    var isPinned by remember { mutableStateOf(existing?.isPinned ?: false) }
-    var pinnedCalDate by remember { mutableStateOf(existing?.pinnedCalendarDate ?: "") }
-    var pinColorHex by remember { mutableStateOf(existing?.pinColorHex) }
+    var title by remember { mutableStateOf(existing?.entity?.title ?: "") }
+    var body by remember { mutableStateOf(existing?.decryptedBody ?: "") }
+    var labelsCsv by remember { mutableStateOf(existing?.entity?.labelsCsv ?: "") }
+    var isPinned by remember { mutableStateOf(existing?.entity?.isPinned ?: false) }
+    var pinnedCalendarDate by remember { mutableStateOf(existing?.entity?.pinnedCalendarDate) }
+    var pinColorHex by remember { mutableStateOf(existing?.entity?.pinColorHex ?: "#0284C7") }
+    var showColorPicker by remember { mutableStateOf(false) }
+
     val checklist = remember {
         mutableStateListOf<PersonalNoteChecklistItem>().apply {
-            existing?.let { addAll(decodeChecklist(it.checklistJson)) }
+            addAll(existing?.checklist.orEmpty())
         }
     }
-    var newCheckItem by remember { mutableStateOf("") }
-    var showColorPicker by remember { mutableStateOf(false) }
+    var newCheckText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -472,97 +472,120 @@ private fun PersonalNoteEditorDialog(
         text = {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 470.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title (Optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Note Body / Rants / Future Ideas") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-
-                Text("Inline Checklist", style = MaterialTheme.typography.labelMedium)
-                checklist.forEachIndexed { idx, item ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("• ${item.text}", fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { checklist.removeAt(idx) }, modifier = Modifier.size(26.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = newCheckItem, onValueChange = { newCheckItem = it }, label = { Text("Add checklist item") }, singleLine = true, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {
-                        if (newCheckItem.isNotBlank()) {
-                            checklist.add(PersonalNoteChecklistItem("ci_${UUID.randomUUID()}", newCheckItem.trim(), false))
-                            newCheckItem = ""
-                        }
-                    }) { Icon(Icons.Default.Add, contentDescription = "Add") }
-                }
-
-                OutlinedTextField(value = labelsCsv, onValueChange = { labelsCsv = it }, label = { Text("Labels / Tags (comma-separated)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pin to top of Notes", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = isPinned, onCheckedChange = { isPinned = it })
-                }
-
                 OutlinedTextField(
-                    value = pinnedCalDate,
-                    onValueChange = { pinnedCalDate = it },
-                    label = { Text("Pin to Calendar Date (Optional YYYY-MM-DD)") },
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Card & Calendar Pin Color", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedButton(onClick = { showColorPicker = true }) {
-                        Text(pinColorHex ?: "Default")
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    label = { Text("Note / Rant / Idea") },
+                    minLines = 3,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = labelsCsv,
+                    onValueChange = { labelsCsv = it },
+                    label = { Text("Labels (comma separated)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Pin to top")
+                    Checkbox(checked = isPinned, onCheckedChange = { isPinned = it })
+                }
+                NexaDatePickerField(
+                    label = "Pin to Calendar Date",
+                    selectedDate = pinnedCalendarDate,
+                    onDateSelected = { pinnedCalendarDate = it },
+                    allowClear = true,
+                    onClear = { pinnedCalendarDate = null }
+                )
+                if (!pinnedCalendarDate.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = { showColorPicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Calendar Pin Color: $pinColorHex")
+                    }
+                }
+                Text("Checklist (${checklist.size})", style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newCheckText,
+                        onValueChange = { newCheckText = it },
+                        label = { Text("Checklist item") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        enabled = newCheckText.isNotBlank(),
+                        onClick = {
+                            checklist += PersonalNoteChecklistItem(
+                                id = UUID.randomUUID().toString(),
+                                text = newCheckText.trim(),
+                                isChecked = false
+                            )
+                            newCheckText = ""
+                        }
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add checklist item")
+                    }
+                }
+                checklist.forEachIndexed { idx, item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("• ${item.text}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        IconButton(onClick = { checklist.removeAt(idx) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete item")
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    val nowMs = System.currentTimeMillis()
-                    onSave(
-                        PersonalNoteEntity(
-                            id = existing?.id ?: "pn_${UUID.randomUUID()}",
-                            title = title.trim(),
-                            body = body,
-                            checklistJson = noteJson.encodeToString(checklist.toList()),
-                            labelsCsv = labelsCsv.trim(),
-                            isPinned = isPinned,
-                            pinnedCalendarDate = pinnedCalDate.trim().takeIf { LogicalDayEngine.parseDate(it) != null },
-                            pinColorHex = pinColorHex,
-                            createdAtEpochMs = existing?.createdAtEpochMs ?: nowMs,
-                            updatedAtEpochMs = nowMs
-                        )
-                    )
-                },
-                enabled = title.isNotBlank() || body.isNotBlank() || checklist.isNotEmpty()
-            ) { Text("Save") }
+            Button(onClick = {
+                onSave(
+                    title,
+                    body,
+                    checklist.toList(),
+                    labelsCsv,
+                    isPinned,
+                    pinnedCalendarDate,
+                    if (pinnedCalendarDate.isNullOrBlank()) null else pinColorHex
+                )
+            }) {
+                Text("Save")
+            }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (existing != null) {
-                    TextButton(onClick = { onDelete(existing.id) }) {
-                        Text("Delete", color = LocalNexaColors.current.coral)
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
 
     if (showColorPicker) {
         ColorPickerDialog(
-            title = "Note & Calendar Pin Color",
+            title = "Calendar Pin Color",
             initialHex = pinColorHex,
+            allowClear = false,
             onDismiss = { showColorPicker = false },
-            onSelect = {
-                pinColorHex = it
+            onSelect = { hex ->
+                if (hex != null) pinColorHex = hex
                 showColorPicker = false
             }
         )

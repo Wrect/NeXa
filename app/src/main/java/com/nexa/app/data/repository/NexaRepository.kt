@@ -8,6 +8,7 @@ import com.nexa.app.data.db.DetoxHabitEntity
 import com.nexa.app.data.db.DetoxLogEntity
 import com.nexa.app.data.db.GoalEntity
 import com.nexa.app.data.db.GoalMilestoneEntity
+import com.nexa.app.data.db.LegacyMetadataEntity
 import com.nexa.app.data.db.NexaDatabase
 import com.nexa.app.data.db.PersonalNoteEntity
 import com.nexa.app.data.db.SubtaskEntity
@@ -15,705 +16,527 @@ import com.nexa.app.data.db.TaskCompletionEntity
 import com.nexa.app.data.db.TaskDayNoteEntity
 import com.nexa.app.data.db.TaskEntity
 import com.nexa.app.data.db.TaskHistoryEntity
+import com.nexa.app.data.json.ImportedBundle
 import com.nexa.app.data.json.NexaJsonCodec
 import com.nexa.app.data.prefs.SettingsDataStore
-import com.nexa.app.domain.DetoxCalculator
-import com.nexa.app.domain.DetoxEventType
 import com.nexa.app.domain.LogicalDayEngine
-import com.nexa.app.domain.TaskType
-import com.nexa.app.domain.WorkspaceType
+import com.nexa.app.domain.PersonalNoteChecklistItem
+import com.nexa.app.domain.PersonalNoteUiModel
+import com.nexa.app.security.LocalKeystoreCrypto
+import java.time.LocalDate
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.time.LocalDate
-import java.util.UUID
-
-data class ImportSummary(
-    val sourceVersion: String,
-    val tasksCount: Int,
-    val goalsCount: Int,
-    val personalNotesCount: Int,
-    val dailyNotesCount: Int
-)
-
-data class UncheckedAlertSummary(
-    val logicalDate: String,
-    val uncheckedTasks: List<TaskEntity>,
-    val uncheckedGoals: List<GoalEntity>
-) {
-    val totalCount: Int get() = uncheckedTasks.size + uncheckedGoals.size
-}
 
 class NexaRepository(
     private val db: NexaDatabase,
-    val settingsStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore
 ) {
-    private val mapJson = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true }
 
     val categoriesFlow: Flow<List<CategoryEntity>> = db.categoryDao().observeAll()
     val tasksFlow: Flow<List<TaskEntity>> = db.taskDao().observeAll()
     val subtasksFlow: Flow<List<SubtaskEntity>> = db.subtaskDao().observeAll()
     val completionsFlow: Flow<List<TaskCompletionEntity>> = db.taskCompletionDao().observeAll()
-    val taskDayNotesFlow: Flow<List<TaskDayNoteEntity>> = db.taskDayNoteDao().observeAll()
     val taskHistoryFlow: Flow<List<TaskHistoryEntity>> = db.taskHistoryDao().observeAll()
-    val dailyNotesFlow: Flow<List<DailyNoteEntity>> = db.dailyNoteDao().observeAll()
-    val personalNotesFlow: Flow<List<PersonalNoteEntity>> = db.personalNoteDao().observeAll()
     val goalsFlow: Flow<List<GoalEntity>> = db.goalDao().observeAll()
-    val milestonesFlow: Flow<List<GoalMilestoneEntity>> = db.goalMilestoneDao().observeAll()
-    val detoxHabitsFlow: Flow<List<DetoxHabitEntity>> = db.detoxDao().observeHabits()
-    val detoxLogsFlow: Flow<List<DetoxLogEntity>> = db.detoxDao().observeLogs()
+    val goalMilestonesFlow: Flow<List<GoalMilestoneEntity>> = db.goalMilestoneDao().observeAll()
+    val detoxHabitsFlow: Flow<List<DetoxHabitEntity>> = db.detoxHabitDao().observeAll()
+    val detoxLogsFlow: Flow<List<DetoxLogEntity>> = db.detoxLogDao().observeAll()
     val dailyAnchorsFlow: Flow<List<DailyAnchorEntity>> = db.dailyAnchorDao().observeAll()
-    val legacyMetadataFlow = db.legacyMetadataDao().observe()
+    val legacyMetadataFlow: Flow<LegacyMetadataEntity?> = db.legacyMetadataDao().observe()
 
-    suspend fun ensureSystemCategoriesOnly() {
-        val existing = db.categoryDao().getAllNow()
-        val required = NexaJsonCodec.ensureSystemCategories(existing)
-        if (required.size != existing.size) {
-            db.categoryDao().upsertAll(required)
-        }
-    }
+    val taskDayNotesFlow: Flow<Map<Pair<String, String>, String>> =
+        db.taskDayNoteDao().observeAll()
+            .map { list ->
+                list.associate { (it.taskId to it.date) to LocalKeystoreCrypto.decrypt(it.content) }
+            }
+            .flowOn(Dispatchers.Default)
 
-    // ==================== IDEMPOTENT 08:00 AM TAB-ISOLATED AUTO-ROLLOVER ====================
-    suspend fun runRolloverCatchUp(): Int {
-        val settings = settingsStore.getCurrent()
-        val today = LogicalDayEngine.currentLogicalDate()
-        val todayStr = LogicalDayEngine.formatDate(today)
-        val lastProcessedStr = settings.lastProcessedLogicalDate
+    val dailyNotesFlow: Flow<Map<Pair<String, String>, String>> =
+        db.dailyNoteDao().observeAll()
+            .map { list ->
+                list.associate { (it.date to it.workspace) to LocalKeystoreCrypto.decrypt(it.content) }
+            }
+            .flowOn(Dispatchers.Default)
 
-        if (!settings.rolloverEnabled) {
-            if (lastProcessedStr != todayStr) settingsStore.setLastProcessedLogicalDate(todayStr)
-            return 0
-        }
+    val dailyNotesListFlow: Flow<List<DailyNoteEntity>> =
+        db.dailyNoteDao().observeAll()
+            .map { list ->
+                list.map { it.copy(content = LocalKeystoreCrypto.decrypt(it.content)) }
+            }
+            .flowOn(Dispatchers.Default)
 
-        if (lastProcessedStr == todayStr) return 0
+    val personalNotesFlow: Flow<List<PersonalNoteUiModel>> =
+        db.personalNoteDao().observeAll()
+            .map { list ->
+                list.map { entity ->
+                    val decryptedBody = LocalKeystoreCrypto.decrypt(entity.body)
+                    val checklist = runCatching {
+                        json.decodeFromString<List<PersonalNoteChecklistItem>>(entity.checklistJson)
+                    }.getOrDefault(emptyList())
+                    val labels = entity.labelsCsv.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    PersonalNoteUiModel(
+                        entity = entity,
+                        decryptedBody = decryptedBody,
+                        checklist = checklist,
+                        labels = labels
+                    )
+                }
+            }
+            .flowOn(Dispatchers.Default)
 
-        var rolledCount = 0
+    suspend fun runRolloverCatchUp(activeLogicalDate: LocalDate = LogicalDayEngine.currentLogicalDate()) {
+        val settings = settingsDataStore.getSnapshot()
+        if (!settings.rolloverEnabled) return
+        val activeStr = activeLogicalDate.toString()
+        if (settings.lastProcessedLogicalDate == activeStr) return
+
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            val allTasks = db.taskDao().getAllNow()
-            val allCompletions = db.taskCompletionDao().getAllNow()
-                .associateBy { "${it.taskId}::${it.date}" }
-            val nowMs = System.currentTimeMillis()
-
+            val allTasks = db.taskDao().getAll()
             for (task in allTasks) {
-                if (task.deletedFromDate != null) continue
-                val type = TaskType.fromString(task.taskType)
-
-                // Rule: Daily tasks & Normal tasks do NOT auto-rollover!
-                // Official tasks roll over inside Official. Frequent tasks roll over inside Personal.
-                when (type) {
-                    TaskType.OFFICIAL -> {
-                        val sched = LogicalDayEngine.parseDate(task.scheduledDate) ?: continue
-                        if (sched.isBefore(today) && !task.isCompleted) {
-                            val updated = task.copy(
-                                scheduledDate = todayStr,
-                                isRolledOver = true,
-                                originalDate = task.originalDate ?: task.scheduledDate,
-                                updatedAtEpochMs = nowMs
-                            )
-                            db.taskDao().upsert(updated)
-                            db.taskHistoryDao().insert(
-                                TaskHistoryEntity(
-                                    taskId = task.id,
-                                    timestampEpochMs = nowMs,
-                                    fieldChanged = "Auto-Rollover (08:00 AM)",
-                                    oldValue = task.scheduledDate ?: "-",
-                                    newValue = todayStr
-                                )
-                            )
-                            rolledCount++
-                        }
+                val shouldRollOver = when (task.taskType) {
+                    "OFFICIAL", "FREQUENT" -> {
+                        val date = LogicalDayEngine.parseDateOrNull(task.scheduledDate)
+                        date != null && date.isBefore(activeLogicalDate) && !task.isCompleted &&
+                            (task.deletedFromDate == null || activeLogicalDate.isBefore(LocalDate.parse(task.deletedFromDate)))
                     }
-                    TaskType.FREQUENT -> {
-                        val anchor = LogicalDayEngine.parseDate(task.scheduledDate ?: task.startDate) ?: continue
-                        val prevDay = today.minusDays(1)
-                        val cycle = task.recurrenceCycleDays.coerceAtLeast(2)
-                        // Check if task had an uncompleted due occurrence strictly before today
-                        val targetCheckDate = if (task.scheduledDate != null && anchor.isBefore(today)) {
-                            anchor
-                        } else if (!prevDay.isBefore(anchor) && LogicalDayEngine.daysBetween(anchor, prevDay) % cycle == 0L) {
-                            prevDay
-                        } else null
-
-                        if (targetCheckDate != null) {
-                            val checkDateStr = LogicalDayEngine.formatDate(targetCheckDate)
-                            val wasDone = allCompletions["${task.id}::$checkDateStr"]?.isCompleted ?: task.isCompleted
-                            if (!wasDone) {
-                                val updated = task.copy(
-                                    scheduledDate = todayStr,
-                                    isRolledOver = true,
-                                    originalDate = task.originalDate ?: checkDateStr,
-                                    updatedAtEpochMs = nowMs
-                                )
-                                db.taskDao().upsert(updated)
-                                db.taskHistoryDao().insert(
-                                    TaskHistoryEntity(
-                                        taskId = task.id,
-                                        timestampEpochMs = nowMs,
-                                        fieldChanged = "Auto-Rollover (08:00 AM)",
-                                        oldValue = checkDateStr,
-                                        newValue = todayStr
-                                    )
-                                )
-                                rolledCount++
-                            }
-                        }
-                    }
-                    else -> {
-                        // DAILY, NORMAL, MULTI_DAY, UNSCHEDULED, MILESTONE do not auto-rollover here
-                    }
+                    else -> false // DAILY & NORMAL stay anchored
                 }
-            }
-
-            // Goals: Incomplete goals roll over inside Goals view after 08:00 AM
-            val allGoals = db.goalDao().getAllNow()
-            for (goal in allGoals) {
-                val target = LogicalDayEngine.parseDate(goal.targetDate) ?: continue
-                if (target.isBefore(today) && !goal.isCompleted) {
-                    val updated = goal.copy(
-                        targetDate = todayStr,
+                if (shouldRollOver) {
+                    val prevDate = task.scheduledDate
+                    val updated = task.copy(
+                        scheduledDate = activeStr,
                         isRolledOver = true,
-                        tier = LogicalDayEngine.classifyGoalTier(todayStr, today).name,
-                        updatedAtEpochMs = nowMs
+                        originalDate = task.originalDate ?: prevDate,
+                        updatedAtEpochMs = now
                     )
-                    db.goalDao().upsert(updated)
-                    rolledCount++
+                    db.taskDao().upsert(updated)
+                    db.taskHistoryDao().insert(
+                        TaskHistoryEntity(
+                            taskId = task.id,
+                            timestampEpochMs = now,
+                            fieldChanged = "autoRollover",
+                            oldValue = prevDate,
+                            newValue = activeStr
+                        )
+                    )
+                }
+            }
+
+            val allGoals = db.goalDao().getAll()
+            for (goal in allGoals) {
+                val target = LogicalDayEngine.parseDateOrNull(goal.targetDate)
+                if (target != null && target.isBefore(activeLogicalDate) && !goal.isCompleted) {
+                    val updatedGoal = goal.copy(
+                        targetDate = activeStr,
+                        isRolledOver = true,
+                        tier = LogicalDayEngine.goalTierFor(activeLogicalDate, activeLogicalDate).name,
+                        updatedAtEpochMs = now
+                    )
+                    db.goalDao().upsert(updatedGoal)
                 }
             }
         }
-
-        settingsStore.setLastProcessedLogicalDate(todayStr)
-        return rolledCount
+        settingsDataStore.setLastProcessedLogicalDate(activeStr)
     }
 
-    // ==================== SINGLE @TRANSACTION JSON IMPORT & EXPORT ====================
-    suspend fun importJson(rawText: String): Result<ImportSummary> = runCatching {
-        val bundle = NexaJsonCodec.parseImportJson(rawText).getOrThrow()
+    suspend fun upsertTask(task: TaskEntity, subtasks: List<SubtaskEntity>, isNew: Boolean) {
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            db.categoryDao().upsertAll(bundle.categories)
-
-            db.taskDao().deleteAll()
-            db.subtaskDao().deleteAll()
-            db.taskCompletionDao().deleteAll()
-            db.taskDayNoteDao().deleteAll()
-            db.taskHistoryDao().deleteAll()
-            db.dailyNoteDao().deleteAll()
-            db.personalNoteDao().deleteAll()
-            db.goalDao().deleteAll()
-            db.goalMilestoneDao().deleteAll()
-            db.detoxDao().deleteAllHabits()
-            db.detoxDao().deleteAllLogs()
-            db.dailyAnchorDao().deleteAll()
-
-            db.taskDao().upsertAll(bundle.tasks)
-            db.subtaskDao().upsertAll(bundle.subtasks)
-            db.taskCompletionDao().upsertAll(bundle.completions)
-            db.taskDayNoteDao().upsertAll(bundle.taskDayNotes)
-            db.taskHistoryDao().insertAll(bundle.taskHistory)
-            db.dailyNoteDao().upsertAll(bundle.dailyNotes)
-            db.personalNoteDao().upsertAll(bundle.personalNotes)
-            db.goalDao().upsertAll(bundle.goals)
-            db.goalMilestoneDao().upsertAll(bundle.milestones)
-            db.detoxDao().upsertHabits(bundle.detoxHabits)
-            db.detoxDao().insertLogs(bundle.detoxLogs)
-            db.dailyAnchorDao().upsertAll(bundle.dailyAnchors)
-            db.legacyMetadataDao().upsert(bundle.legacyMetadata)
-        }
-        settingsStore.setOnboardingComplete(true)
-        ImportSummary(
-            sourceVersion = bundle.sourceSchemaVersion,
-            tasksCount = bundle.tasks.size,
-            goalsCount = bundle.goals.size,
-            personalNotesCount = bundle.personalNotes.size,
-            dailyNotesCount = bundle.dailyNotes.size
-        )
-    }
-
-    suspend fun exportJson(): String = db.withTransaction {
-        NexaJsonCodec.encodeNativeExport(
-            categories = db.categoryDao().getAllNow(),
-            tasks = db.taskDao().getAllNow(),
-            subtasks = db.subtaskDao().getAllNow(),
-            completions = db.taskCompletionDao().getAllNow(),
-            taskDayNotes = db.taskDayNoteDao().getAllNow(),
-            taskHistory = db.taskHistoryDao().getAllNow(),
-            dailyNotes = db.dailyNoteDao().getAllNow(),
-            personalNotes = db.personalNoteDao().getAllNow(),
-            goals = db.goalDao().getAllNow(),
-            milestones = db.goalMilestoneDao().getAllNow(),
-            detoxHabits = db.detoxDao().getHabitsNow(),
-            detoxLogs = db.detoxDao().getLogsNow(),
-            dailyAnchors = db.dailyAnchorDao().getAllNow(),
-            legacyMeta = db.legacyMetadataDao().getNow()
-        )
-    }
-
-    // ==================== TASK CRUD + AUDIT HISTORY ====================
-    suspend fun saveTaskWithSubtasks(
-        task: TaskEntity,
-        subtaskTitles: List<Pair<String?, String>>,
-        dayNoteDate: String?,
-        dayNoteText: String?
-    ) {
-        val nowMs = System.currentTimeMillis()
-        db.withTransaction {
-            val existing = db.taskDao().getById(task.id)
-            val normalizedTask = if (task.taskType == TaskType.UNSCHEDULED.name) {
-                task.copy(
-                    categoryId = "cat_unscheduled",
-                    scheduledDate = null,
-                    startDate = null,
-                    endDate = null,
-                    updatedAtEpochMs = nowMs
-                )
-            } else {
-                task.copy(updatedAtEpochMs = nowMs)
+            val existing = if (isNew) null else db.taskDao().getById(task.id)
+            db.taskDao().upsert(task.copy(updatedAtEpochMs = now))
+            db.subtaskDao().deleteForTask(task.id)
+            if (subtasks.isNotEmpty()) {
+                db.subtaskDao().upsertAll(subtasks)
             }
-
             if (existing != null) {
-                recordDiff(existing.id, nowMs, "Title", existing.title, normalizedTask.title)
-                recordDiff(existing.id, nowMs, "Task Type", existing.taskType, normalizedTask.taskType)
-                recordDiff(existing.id, nowMs, "Category", existing.categoryId, normalizedTask.categoryId)
-                recordDiff(existing.id, nowMs, "Urgency", existing.urgency, normalizedTask.urgency)
-                recordDiff(existing.id, nowMs, "Custom Fill", existing.customFillHex ?: "None", normalizedTask.customFillHex ?: "None")
-                recordDiff(existing.id, nowMs, "Pinned", existing.isPinned.toString(), normalizedTask.isPinned.toString())
-                recordDiff(existing.id, nowMs, "Scheduled Date", existing.scheduledDate ?: "Unscheduled", normalizedTask.scheduledDate ?: "Unscheduled")
-                recordDiff(existing.id, nowMs, "Multi-Day Span", "${existing.startDate ?: "-"} -> ${existing.endDate ?: "-"}", "${normalizedTask.startDate ?: "-"} -> ${normalizedTask.endDate ?: "-"}")
-            }
-
-            db.taskDao().upsert(normalizedTask)
-
-            // Sync subtasks
-            val oldSubs = db.subtaskDao().getForTask(normalizedTask.id)
-            val oldMap = oldSubs.associateBy { it.id }
-            val newSubs = subtaskTitles.mapIndexed { idx, (optId, title) ->
-                val sid = optId ?: "st_${UUID.randomUUID()}"
-                val prev = oldMap[sid]
-                SubtaskEntity(
-                    id = sid,
-                    taskId = normalizedTask.id,
-                    title = title.trim(),
-                    sortOrder = idx,
-                    isCompleted = prev?.isCompleted ?: false
-                )
-            }
-            if (existing != null && oldSubs.map { it.title } != newSubs.map { it.title }) {
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(
-                        taskId = normalizedTask.id,
-                        timestampEpochMs = nowMs,
-                        fieldChanged = "Subtasks",
-                        oldValue = oldSubs.joinToString(", ") { it.title }.ifEmpty { "None" },
-                        newValue = newSubs.joinToString(", ") { it.title }.ifEmpty { "None" }
-                    )
-                )
-            }
-            db.subtaskDao().deleteForTask(normalizedTask.id)
-            if (newSubs.isNotEmpty()) db.subtaskDao().upsertAll(newSubs)
-
-            if (dayNoteDate != null && dayNoteText != null) {
-                saveTaskDayNoteInternal(normalizedTask.id, dayNoteDate, dayNoteText, nowMs)
-            }
-        }
-    }
-
-    private suspend fun recordDiff(taskId: String, ts: Long, field: String, oldVal: String, newVal: String) {
-        if (oldVal != newVal) {
-            db.taskHistoryDao().insert(TaskHistoryEntity(0L, taskId, ts, field, oldVal, newVal))
-        }
-    }
-
-    suspend fun toggleTaskCompletion(task: TaskEntity, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val nowMs = System.currentTimeMillis()
-        db.withTransaction {
-            val type = TaskType.fromString(task.taskType)
-            val subs = db.subtaskDao().getForTask(task.id)
-
-            if (type == TaskType.MULTI_DAY || type == TaskType.NORMAL || type == TaskType.OFFICIAL || type == TaskType.UNSCHEDULED || type == TaskType.MILESTONE) {
-                // Single shared checkbox (propagates immediately across every day in MULTI_DAY span!)
-                val nextChecked = !task.isCompleted
-                db.taskDao().upsert(task.copy(isCompleted = nextChecked, updatedAtEpochMs = nowMs))
-                if (subs.isNotEmpty()) {
-                    db.subtaskDao().upsertAll(subs.map { it.copy(isCompleted = nextChecked) })
+                val changes = mutableListOf<TaskHistoryEntity>()
+                if (existing.title != task.title) changes += TaskHistoryEntity(0, task.id, now, "title", existing.title, task.title)
+                if (existing.taskType != task.taskType) changes += TaskHistoryEntity(0, task.id, now, "taskType", existing.taskType, task.taskType)
+                if (existing.categoryId != task.categoryId) changes += TaskHistoryEntity(0, task.id, now, "category", existing.categoryId, task.categoryId)
+                if (existing.urgency != task.urgency) changes += TaskHistoryEntity(0, task.id, now, "urgency", existing.urgency, task.urgency)
+                if (existing.scheduledDate != task.scheduledDate) changes += TaskHistoryEntity(0, task.id, now, "scheduledDate", existing.scheduledDate, task.scheduledDate)
+                if (existing.startDate != task.startDate || existing.endDate != task.endDate) {
+                    changes += TaskHistoryEntity(0, task.id, now, "multiDaySpan", "${existing.startDate}..${existing.endDate}", "${task.startDate}..${task.endDate}")
                 }
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(0L, task.id, nowMs, "Completion ($dateStr)", task.isCompleted.toString(), nextChecked.toString())
-                )
-            } else {
-                // Recurring DAILY / FREQUENT: per-day completion row
-                val current = db.taskCompletionDao().get(task.id, dateStr)
-                val nextChecked = !(current?.isCompleted ?: false)
-                val subMap = subs.associate { it.id to nextChecked }
+                if (changes.isNotEmpty()) db.taskHistoryDao().insertAll(changes)
+            }
+        }
+    }
+
+    suspend fun toggleTaskCompletion(task: TaskEntity, dateStr: String, completed: Boolean) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val subtasks = db.subtaskDao().getForTask(task.id)
+            if (task.taskType == "DAILY" || task.taskType == "FREQUENT") {
+                val stateMap = subtasks.associate { it.id to completed }
                 db.taskCompletionDao().upsert(
                     TaskCompletionEntity(
                         taskId = task.id,
                         date = dateStr,
-                        isCompleted = nextChecked,
-                        subtaskStatesJson = mapJson.encodeToString(subMap),
-                        updatedAtEpochMs = nowMs
+                        isCompleted = completed,
+                        subtaskStatesJson = json.encodeToString(stateMap),
+                        updatedAtEpochMs = now
                     )
                 )
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(0L, task.id, nowMs, "Completion ($dateStr)", (!nextChecked).toString(), nextChecked.toString())
-                )
+            } else {
+                db.taskDao().upsert(task.copy(isCompleted = completed, updatedAtEpochMs = now))
             }
+            // Bulk-check/uncheck subtasks
+            if (subtasks.isNotEmpty()) {
+                db.subtaskDao().upsertAll(subtasks.map { it.copy(isCompleted = completed) })
+            }
+            db.taskHistoryDao().insert(
+                TaskHistoryEntity(0, task.id, now, "completion ($dateStr)", (!completed).toString(), completed.toString())
+            )
         }
     }
 
-    suspend fun toggleSubtaskCompletion(task: TaskEntity, subtask: SubtaskEntity, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val nowMs = System.currentTimeMillis()
+    suspend fun toggleSubtask(task: TaskEntity, subtask: SubtaskEntity, dateStr: String) {
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            val type = TaskType.fromString(task.taskType)
-            val allSubs = db.subtaskDao().getForTask(task.id)
-
-            if (type == TaskType.DAILY || type == TaskType.FREQUENT) {
-                val cur = db.taskCompletionDao().get(task.id, dateStr)
-                val map = decodeSubtaskMap(cur?.subtaskStatesJson).toMutableMap()
-                val prev = map[subtask.id] ?: (cur?.isCompleted ?: false)
-                val next = !prev
-                map[subtask.id] = next
-                val allDone = allSubs.isNotEmpty() && allSubs.all { map[it.id] == true }
+            val newChecked = !subtask.isCompleted
+            db.subtaskDao().upsert(subtask.copy(isCompleted = newChecked))
+            val allSubs = db.subtaskDao().getForTask(task.id).map {
+                if (it.id == subtask.id) it.copy(isCompleted = newChecked) else it
+            }
+            val allDone = allSubs.isNotEmpty() && allSubs.all { it.isCompleted }
+            if (task.taskType == "DAILY" || task.taskType == "FREQUENT") {
+                val stateMap = allSubs.associate { it.id to it.isCompleted }
                 db.taskCompletionDao().upsert(
                     TaskCompletionEntity(
                         taskId = task.id,
                         date = dateStr,
                         isCompleted = allDone,
-                        subtaskStatesJson = mapJson.encodeToString(map),
-                        updatedAtEpochMs = nowMs
+                        subtaskStatesJson = json.encodeToString(stateMap),
+                        updatedAtEpochMs = now
                     )
                 )
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(0L, task.id, nowMs, "Subtask '${subtask.title}' ($dateStr)", prev.toString(), next.toString())
-                )
             } else {
-                val next = !subtask.isCompleted
-                val updatedSub = subtask.copy(isCompleted = next)
-                db.subtaskDao().upsert(updatedSub)
-                val allDone = allSubs.all { if (it.id == subtask.id) next else it.isCompleted }
-                db.taskDao().upsert(task.copy(isCompleted = allDone, updatedAtEpochMs = nowMs))
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(0L, task.id, nowMs, "Subtask '${subtask.title}'", subtask.isCompleted.toString(), next.toString())
-                )
+                if (task.isCompleted != allDone) {
+                    db.taskDao().upsert(task.copy(isCompleted = allDone, updatedAtEpochMs = now))
+                }
             }
-        }
-    }
-
-    suspend fun editSubtaskTitle(task: TaskEntity, subtask: SubtaskEntity, newTitle: String, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val clean = newTitle.trim()
-        if (clean.isEmpty() || clean == subtask.title) return
-        val nowMs = System.currentTimeMillis()
-        db.withTransaction {
-            db.subtaskDao().upsert(subtask.copy(title = clean))
-            db.taskHistoryDao().insert(TaskHistoryEntity(0L, task.id, nowMs, "Subtask Renamed", subtask.title, clean))
-        }
-    }
-
-    suspend fun reorderSubtask(task: TaskEntity, subtaskId: String, direction: Int, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val nowMs = System.currentTimeMillis()
-        db.withTransaction {
-            val list = db.subtaskDao().getForTask(task.id).sortedBy { it.sortOrder }.toMutableList()
-            val idx = list.indexOfFirst { it.id == subtaskId }
-            val targetIdx = idx + direction
-            if (idx == -1 || targetIdx !in list.indices) return@withTransaction
-            val moved = list.removeAt(idx)
-            list.add(targetIdx, moved)
-            val reindexed = list.mapIndexed { i, s -> s.copy(sortOrder = i) }
-            db.subtaskDao().upsertAll(reindexed)
             db.taskHistoryDao().insert(
-                TaskHistoryEntity(0L, task.id, nowMs, "Subtask Reordered", "pos ${idx + 1}", "pos ${targetIdx + 1} (${moved.title})")
+                TaskHistoryEntity(0, task.id, now, "subtask:${subtask.title}", subtask.isCompleted.toString(), newChecked.toString())
             )
         }
     }
 
-    suspend fun updateTaskFillColor(task: TaskEntity, colorHex: String?, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val nowMs = System.currentTimeMillis()
+    suspend fun updateSubtasksList(taskId: String, subtasks: List<SubtaskEntity>, actionDescription: String) {
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            db.taskDao().upsert(task.copy(customFillHex = colorHex, updatedAtEpochMs = nowMs))
-            db.taskHistoryDao().insert(
-                TaskHistoryEntity(0L, task.id, nowMs, "Custom Fill Color", task.customFillHex ?: "None", colorHex ?: "None")
-            )
+            db.subtaskDao().deleteForTask(taskId)
+            db.subtaskDao().upsertAll(subtasks.mapIndexed { idx, s -> s.copy(sortOrder = idx) })
+            db.taskHistoryDao().insert(TaskHistoryEntity(0, taskId, now, "subtasks", null, actionDescription))
         }
     }
 
-    suspend fun toggleTaskPin(task: TaskEntity, dateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
-        val nowMs = System.currentTimeMillis()
+    suspend fun toggleTaskPin(task: TaskEntity) {
+        val now = System.currentTimeMillis()
         val next = !task.isPinned
         db.withTransaction {
-            db.taskDao().upsert(task.copy(isPinned = next, updatedAtEpochMs = nowMs))
-            db.taskHistoryDao().insert(TaskHistoryEntity(0L, task.id, nowMs, "Pinned", task.isPinned.toString(), next.toString()))
+            db.taskDao().upsert(task.copy(isPinned = next, updatedAtEpochMs = now))
+            db.taskHistoryDao().insert(TaskHistoryEntity(0, task.id, now, "pinned", task.isPinned.toString(), next.toString()))
         }
     }
 
-    suspend fun delayTask(task: TaskEntity, reason: String, newDateStr: String, fromDateStr: String) {
-        if (LogicalDayEngine.isPastLogicalDay(fromDateStr)) return
-        val nowMs = System.currentTimeMillis()
+    suspend fun updateTaskCustomFill(task: TaskEntity, hex: String?) {
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            val updated = task.copy(
-                scheduledDate = newDateStr,
-                taskType = if (task.taskType == TaskType.UNSCHEDULED.name) {
-                    if (task.workspace == WorkspaceType.OFFICIAL.name) TaskType.OFFICIAL.name else TaskType.NORMAL.name
-                } else task.taskType,
-                originalDate = task.originalDate ?: fromDateStr,
-                delayReason = reason.trim(),
-                delayCount = task.delayCount + 1,
-                isRolledOver = false,
-                updatedAtEpochMs = nowMs
-            )
-            db.taskDao().upsert(updated)
-            db.taskHistoryDao().insert(
-                TaskHistoryEntity(
-                    taskId = task.id,
-                    timestampEpochMs = nowMs,
-                    fieldChanged = "Delayed",
-                    oldValue = fromDateStr,
-                    newValue = "$newDateStr (Reason: ${reason.trim()})"
+            db.taskDao().upsert(task.copy(customFillHex = hex, updatedAtEpochMs = now))
+            db.taskHistoryDao().insert(TaskHistoryEntity(0, task.id, now, "customFill", task.customFillHex ?: "None", hex ?: "None"))
+        }
+    }
+
+    suspend fun delayTask(task: TaskEntity, reason: String, newDate: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val prevDate = task.scheduledDate
+            db.taskDao().upsert(
+                task.copy(
+                    scheduledDate = newDate,
+                    originalDate = task.originalDate ?: prevDate,
+                    delayReason = reason,
+                    delayCount = task.delayCount + 1,
+                    updatedAtEpochMs = now
                 )
             )
-        }
-    }
-
-    suspend fun scheduleUnscheduledTask(task: TaskEntity, targetDateStr: String) {
-        val nowMs = System.currentTimeMillis()
-        db.withTransaction {
-            val newType = if (task.workspace == WorkspaceType.OFFICIAL.name) TaskType.OFFICIAL.name else TaskType.NORMAL.name
-            val updated = task.copy(
-                taskType = newType,
-                categoryId = if (task.categoryId == "cat_unscheduled") "cat_general" else task.categoryId,
-                scheduledDate = targetDateStr,
-                updatedAtEpochMs = nowMs
-            )
-            db.taskDao().upsert(updated)
             db.taskHistoryDao().insert(
-                TaskHistoryEntity(0L, task.id, nowMs, "Scheduled From Unscheduled", "Unscheduled", targetDateStr)
+                TaskHistoryEntity(0, task.id, now, "delayed ($reason)", prevDate, newDate)
             )
         }
     }
 
-    suspend fun deleteTask(task: TaskEntity, currentSelectedDate: String) {
-        if (LogicalDayEngine.isPastLogicalDay(currentSelectedDate)) return
-        val nowMs = System.currentTimeMillis()
+    suspend fun scheduleUnscheduledTask(task: TaskEntity, targetDate: String) {
+        val now = System.currentTimeMillis()
         db.withTransaction {
-            val type = TaskType.fromString(task.taskType)
-            if (type == TaskType.DAILY || type == TaskType.FREQUENT) {
-                // Non-destructive soft-delete from active date forward so past days remain intact!
-                db.taskDao().upsert(task.copy(deletedFromDate = currentSelectedDate, updatedAtEpochMs = nowMs))
-                db.taskHistoryDao().insert(
-                    TaskHistoryEntity(0L, task.id, nowMs, "Removed From Date Forward", "Active", "Deleted from $currentSelectedDate")
+            val targetType = if (task.workspace == "OFFICIAL") "OFFICIAL" else "NORMAL"
+            val targetCat = if (task.categoryId == "cat_unscheduled") "cat_general" else task.categoryId
+            db.taskDao().upsert(
+                task.copy(
+                    taskType = targetType,
+                    categoryId = targetCat,
+                    scheduledDate = targetDate,
+                    updatedAtEpochMs = now
                 )
+            )
+            db.taskHistoryDao().insert(
+                TaskHistoryEntity(0, task.id, now, "scheduledFromUnscheduled", "Unscheduled", targetDate)
+            )
+        }
+    }
+
+    suspend fun deleteTask(task: TaskEntity, activeDate: String) {
+        db.withTransaction {
+            if (task.taskType == "DAILY" || task.taskType == "FREQUENT") {
+                db.taskDao().upsert(task.copy(deletedFromDate = activeDate, updatedAtEpochMs = System.currentTimeMillis()))
             } else {
-                db.subtaskDao().deleteForTask(task.id)
                 db.taskDao().deleteById(task.id)
             }
         }
     }
 
-    suspend fun saveTaskDayNote(taskId: String, dateStr: String, content: String) {
-        if (LogicalDayEngine.isPastLogicalDay(dateStr)) return
+    suspend fun saveTaskDayNote(taskId: String, date: String, plainContent: String) {
+        val now = System.currentTimeMillis()
+        val encrypted = LocalKeystoreCrypto.encrypt(plainContent)
         db.withTransaction {
-            saveTaskDayNoteInternal(taskId, dateStr, content, System.currentTimeMillis())
-        }
-    }
-
-    private suspend fun saveTaskDayNoteInternal(taskId: String, dateStr: String, content: String, nowMs: Long) {
-        val old = db.taskDayNoteDao().getAllNow().firstOrNull { it.taskId == taskId && it.date == dateStr }?.content ?: ""
-        if (content.isBlank()) {
-            db.taskDayNoteDao().delete(taskId, dateStr)
-        } else {
-            db.taskDayNoteDao().upsert(TaskDayNoteEntity(taskId, dateStr, content, nowMs))
-        }
-        if (old != content) {
+            if (plainContent.isBlank()) {
+                db.taskDayNoteDao().delete(taskId, date)
+            } else {
+                db.taskDayNoteDao().upsert(TaskDayNoteEntity(taskId, date, encrypted, now))
+            }
             db.taskHistoryDao().insert(
-                TaskHistoryEntity(0L, taskId, nowMs, "Day Note ($dateStr)", old.ifEmpty { "Empty" }, content.ifEmpty { "Cleared" })
+                TaskHistoryEntity(0, taskId, now, "dayNote ($date)", null, if (plainContent.isBlank()) "(cleared)" else "(updated)")
             )
         }
     }
 
-    // ==================== DAILY NOTES (EDITABLE EVEN ON PAST LOGICAL DAYS) ====================
-    suspend fun saveDailyNote(dateStr: String, workspace: WorkspaceType, content: String) {
-        // Explicit spec exception: Daily Notes remains editable even on past logical days!
-        db.dailyNoteDao().upsert(DailyNoteEntity(dateStr, workspace.name, content, System.currentTimeMillis()))
+    suspend fun saveDailyNote(date: String, workspace: String, plainContent: String) {
+        val encrypted = LocalKeystoreCrypto.encrypt(plainContent)
+        db.dailyNoteDao().upsert(DailyNoteEntity(date, workspace, encrypted, System.currentTimeMillis()))
     }
 
-    // ==================== STANDALONE PERSONAL NOTES (100% ISOLATED) ====================
-    suspend fun savePersonalNote(note: PersonalNoteEntity) {
-        db.personalNoteDao().upsert(note.copy(updatedAtEpochMs = System.currentTimeMillis()))
+    suspend fun upsertPersonalNote(
+        id: String?,
+        title: String,
+        plainBody: String,
+        checklist: List<PersonalNoteChecklistItem>,
+        labelsCsv: String,
+        isPinned: Boolean,
+        pinnedCalendarDate: String?,
+        pinColorHex: String?
+    ) {
+        val now = System.currentTimeMillis()
+        val existing = if (id != null) db.personalNoteDao().getById(id) else null
+        val entity = PersonalNoteEntity(
+            id = existing?.id ?: "pnote_${UUID.randomUUID()}",
+            title = title.trim(),
+            body = LocalKeystoreCrypto.encrypt(plainBody),
+            checklistJson = json.encodeToString(checklist),
+            labelsCsv = labelsCsv,
+            isPinned = isPinned,
+            pinnedCalendarDate = pinnedCalendarDate,
+            pinColorHex = pinColorHex,
+            createdAtEpochMs = existing?.createdAtEpochMs ?: now,
+            updatedAtEpochMs = now
+        )
+        db.personalNoteDao().upsert(entity)
     }
 
-    suspend fun deletePersonalNote(noteId: String) {
-        db.personalNoteDao().deleteById(noteId)
+    suspend fun togglePersonalNoteChecklistItem(note: PersonalNoteUiModel, itemId: String) {
+        val updated = note.checklist.map {
+            if (it.id == itemId) it.copy(isChecked = !it.isChecked) else it
+        }
+        db.personalNoteDao().upsert(
+            note.entity.copy(
+                checklistJson = json.encodeToString(updated),
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+        )
     }
 
-    // ==================== CATEGORIES CRUD ====================
-    suspend fun saveCategory(category: CategoryEntity) {
-        db.categoryDao().upsert(category)
-    }
+    suspend fun deletePersonalNote(id: String) = db.personalNoteDao().deleteById(id)
 
-    suspend fun deleteCustomCategory(categoryId: String, fallbackCategoryId: String = "cat_general") {
+    suspend fun upsertCategory(category: CategoryEntity) = db.categoryDao().upsert(category)
+
+    suspend fun deleteCustomCategory(categoryId: String) {
         db.withTransaction {
-            db.taskDao().reassignCategory(categoryId, fallbackCategoryId)
+            db.taskDao().reassignCategory(categoryId, "cat_general")
+            db.goalDao().reassignCategory(categoryId, "cat_general")
             db.categoryDao().deleteCustom(categoryId)
         }
     }
 
-    // ==================== GOALS & MILESTONES ====================
-    suspend fun saveGoal(goal: GoalEntity, milestones: List<GoalMilestoneEntity>) {
-        val tier = LogicalDayEngine.classifyGoalTier(goal.targetDate).name
-        val nowMs = System.currentTimeMillis()
+    suspend fun upsertGoal(goal: GoalEntity, milestones: List<GoalMilestoneEntity>) {
         db.withTransaction {
-            db.goalDao().upsert(goal.copy(tier = tier, updatedAtEpochMs = nowMs))
+            db.goalDao().upsert(goal.copy(updatedAtEpochMs = System.currentTimeMillis()))
             db.goalMilestoneDao().deleteForGoal(goal.id)
-            if (milestones.isNotEmpty()) db.goalMilestoneDao().upsertAll(milestones)
+            if (milestones.isNotEmpty()) {
+                db.goalMilestoneDao().upsertAll(milestones)
+            }
         }
     }
 
-    suspend fun toggleGoalCompletion(goal: GoalEntity) {
-        db.goalDao().upsert(goal.copy(isCompleted = !goal.isCompleted, isRolledOver = false, updatedAtEpochMs = System.currentTimeMillis()))
+    suspend fun toggleGoalComplete(goal: GoalEntity) {
+        db.goalDao().upsert(goal.copy(isCompleted = !goal.isCompleted, updatedAtEpochMs = System.currentTimeMillis()))
     }
 
-    suspend fun toggleMilestoneCompletion(milestone: GoalMilestoneEntity) {
+    suspend fun toggleGoalMilestone(milestone: GoalMilestoneEntity) {
         db.goalMilestoneDao().upsert(milestone.copy(isCompleted = !milestone.isCompleted))
     }
 
-    suspend fun delayGoal(goal: GoalEntity, reason: String, newDateStr: String) {
-        val tier = LogicalDayEngine.classifyGoalTier(newDateStr).name
+    suspend fun delayGoal(goal: GoalEntity, reason: String, newDate: String) {
+        val newTarget = LocalDate.parse(newDate)
+        val tier = LogicalDayEngine.goalTierFor(newTarget).name
         db.goalDao().upsert(
             goal.copy(
-                targetDate = newDateStr,
+                targetDate = newDate,
                 tier = tier,
-                isRolledOver = false,
-                delayReason = reason.trim(),
+                delayReason = reason,
                 delayCount = goal.delayCount + 1,
                 updatedAtEpochMs = System.currentTimeMillis()
             )
         )
     }
 
-    suspend fun deleteGoal(goalId: String) {
-        db.withTransaction {
-            db.goalMilestoneDao().deleteForGoal(goalId)
-            db.goalDao().deleteById(goalId)
-        }
-    }
+    suspend fun deleteGoal(goalId: String) = db.goalDao().deleteById(goalId)
 
-    // ==================== DETOX & LEVERAGE LIMIT BREACH ====================
-    suspend fun saveDetoxHabit(habit: DetoxHabitEntity) {
-        db.detoxDao().upsertHabit(habit)
-    }
+    suspend fun upsertDetoxHabit(habit: DetoxHabitEntity) = db.detoxHabitDao().upsert(habit)
 
-    suspend fun deleteDetoxHabit(habitId: String) {
-        db.withTransaction {
-            db.detoxDao().deleteLogsForHabit(habitId)
-            db.detoxDao().deleteHabit(habitId)
-        }
-    }
+    suspend fun deleteDetoxHabit(habitId: String) = db.detoxHabitDao().deleteById(habitId)
 
     suspend fun logDetoxEvent(
         habit: DetoxHabitEntity,
-        eventType: DetoxEventType,
+        logicalDate: String,
+        eventType: String,
         note: String = "",
         minutesUsed: Int? = null
     ) {
-        val nowMs = System.currentTimeMillis()
-        val logicalDate = LogicalDayEngine.currentLogicalDateStr()
-        val negBadge = DetoxCalculator.negativeBadgeFor(eventType)?.key
+        val now = System.currentTimeMillis()
+        val resetsStreak = eventType == "SKIP" || eventType == "SLIP" || eventType == "LEVERAGE_BREACH"
+        val badge = when (eventType) {
+            "SKIP" -> "badge_neg_skip"
+            "SLIP" -> "badge_neg_slip"
+            "LEVERAGE_BREACH" -> "badge_neg_breach"
+            else -> null
+        }
         db.withTransaction {
-            db.detoxDao().insertLog(
+            db.detoxLogDao().insert(
                 DetoxLogEntity(
                     habitId = habit.id,
                     logicalDate = logicalDate,
-                    eventType = eventType.name,
-                    note = note.trim(),
+                    eventType = eventType,
+                    note = note,
                     minutesUsed = minutesUsed,
-                    badgeAwarded = negBadge,
-                    timestampEpochMs = nowMs
+                    badgeAwarded = badge,
+                    timestampEpochMs = now
                 )
             )
-            // Skip, Slip, or Leverage Limit Breach resets BOTH streak AND active positive badges for this habit
-            if (eventType == DetoxEventType.SKIP || eventType == DetoxEventType.SLIP || eventType == DetoxEventType.LEVERAGE_BREACH) {
-                db.detoxDao().upsertHabit(habit.copy(streakAnchorEpochMs = nowMs))
+            if (resetsStreak) {
+                db.detoxHabitDao().upsert(habit.copy(streakAnchorEpochMs = now))
             }
         }
     }
 
-    // ==================== DAILY ANCHORS ====================
-    suspend fun saveDailyAnchor(anchor: DailyAnchorEntity) {
-        db.dailyAnchorDao().upsert(anchor)
+    suspend fun addDailyAnchor(logicalDate: String, label: String, timeText: String) {
+        val existing = db.dailyAnchorDao().getAll().filter { it.logicalDate == logicalDate }
+        db.dailyAnchorDao().upsert(
+            DailyAnchorEntity(
+                id = "anchor_${UUID.randomUUID()}",
+                logicalDate = logicalDate,
+                label = label.trim(),
+                timeText = timeText.trim(),
+                sortOrder = existing.size
+            )
+        )
     }
 
-    suspend fun deleteDailyAnchor(id: String) {
-        db.dailyAnchorDao().deleteById(id)
+    suspend fun deleteDailyAnchor(id: String) = db.dailyAnchorDao().deleteById(id)
+
+    suspend fun importBundle(bundle: ImportedBundle) {
+        db.withTransaction {
+            db.taskHistoryDao().deleteAll()
+            db.taskDayNoteDao().deleteAll()
+            db.taskCompletionDao().deleteAll()
+            db.subtaskDao().deleteAll()
+            db.taskDao().deleteAll()
+            db.dailyNoteDao().deleteAll()
+            db.personalNoteDao().deleteAll()
+            db.goalMilestoneDao().deleteAll()
+            db.goalDao().deleteAll()
+            db.detoxLogDao().deleteAll()
+            db.detoxHabitDao().deleteAll()
+            db.dailyAnchorDao().deleteAll()
+            db.categoryDao().deleteAllCustom()
+
+            db.categoryDao().upsert(CategoryEntity("cat_general", "General", "#4C8BF5", true))
+            db.categoryDao().upsert(CategoryEntity("cat_unscheduled", "Unscheduled", "#F59E0B", true))
+            if (bundle.categories.isNotEmpty()) db.categoryDao().upsertAll(bundle.categories)
+            if (bundle.tasks.isNotEmpty()) db.taskDao().upsertAll(bundle.tasks)
+            if (bundle.subtasks.isNotEmpty()) db.subtaskDao().upsertAll(bundle.subtasks)
+            if (bundle.taskCompletions.isNotEmpty()) db.taskCompletionDao().upsertAll(bundle.taskCompletions)
+            if (bundle.taskDayNotes.isNotEmpty()) db.taskDayNoteDao().upsertAll(bundle.taskDayNotes)
+            if (bundle.taskHistory.isNotEmpty()) db.taskHistoryDao().insertAll(bundle.taskHistory)
+            if (bundle.dailyNotes.isNotEmpty()) db.dailyNoteDao().upsertAll(bundle.dailyNotes)
+            if (bundle.personalNotes.isNotEmpty()) db.personalNoteDao().upsertAll(bundle.personalNotes)
+            if (bundle.goals.isNotEmpty()) db.goalDao().upsertAll(bundle.goals)
+            if (bundle.goalMilestones.isNotEmpty()) db.goalMilestoneDao().upsertAll(bundle.goalMilestones)
+            if (bundle.detoxHabits.isNotEmpty()) db.detoxHabitDao().upsertAll(bundle.detoxHabits)
+            if (bundle.detoxLogs.isNotEmpty()) db.detoxLogDao().insertAll(bundle.detoxLogs)
+            if (bundle.dailyAnchors.isNotEmpty()) db.dailyAnchorDao().upsertAll(bundle.dailyAnchors)
+            db.legacyMetadataDao().upsert(bundle.legacyMetadata)
+        }
+        settingsDataStore.setOnboardingCompleted(true)
     }
 
-    // ==================== UNCHECKED ITEMS QUERY (FOR 12:00 AM NOTIFICATION & REVIEW POPUP) ====================
-    suspend fun computeUncheckedForCurrentLogicalDay(): UncheckedAlertSummary {
-        val logicalDate = LogicalDayEngine.currentLogicalDate()
-        val dateStr = LogicalDayEngine.formatDate(logicalDate)
-        val allTasks = db.taskDao().getAllNow()
-        val completionsMap = db.taskCompletionDao().getAllNow()
-            .filter { it.date == dateStr }
-            .associateBy { it.taskId }
-
-        val uncheckedTasks = allTasks.filter { task ->
-            // STRICT EXCLUSION: Never include Empty/Unscheduled tasks in the 12:00 AM notification
-            if (task.taskType == TaskType.UNSCHEDULED.name) return@filter false
-            if (!isTaskActiveOnDate(task, logicalDate)) return@filter false
-            val isDone = isTaskCompletedOnDate(task, completionsMap[task.id])
-            !isDone
-        }
-
-        val uncheckedGoals = db.goalDao().getAllNow().filter { goal ->
-            !goal.isCompleted && goal.targetDate <= dateStr
-        }
-
-        return UncheckedAlertSummary(dateStr, uncheckedTasks, uncheckedGoals)
+    suspend fun exportNativeJson(): String {
+        val meta = db.legacyMetadataDao().get()
+        return NexaJsonCodec.exportNativeJson(
+            categories = db.categoryDao().getAll(),
+            tasks = db.taskDao().getAll(),
+            subtasks = db.subtaskDao().getAll(),
+            taskCompletions = db.taskCompletionDao().getAll(),
+            taskDayNotes = db.taskDayNoteDao().getAll(),
+            taskHistory = db.taskHistoryDao().getAll(),
+            dailyNotes = db.dailyNoteDao().getAll(),
+            personalNotes = db.personalNoteDao().getAll(),
+            goals = db.goalDao().getAll(),
+            goalMilestones = db.goalMilestoneDao().getAll(),
+            detoxHabits = db.detoxHabitDao().getAll(),
+            detoxLogs = db.detoxLogDao().getAll(),
+            dailyAnchors = db.dailyAnchorDao().getAll(),
+            rawUnknownFieldsJson = meta?.rawUnknownFieldsJson ?: "{}"
+        )
     }
 
-    fun isTaskActiveOnDate(task: TaskEntity, date: LocalDate): Boolean {
-        val dateStr = LogicalDayEngine.formatDate(date)
-        if (task.deletedFromDate != null && dateStr >= task.deletedFromDate) return false
-        return when (TaskType.fromString(task.taskType)) {
-            TaskType.UNSCHEDULED -> true
-            TaskType.MULTI_DAY -> {
-                val s = LogicalDayEngine.parseDate(task.startDate) ?: return false
-                val e = LogicalDayEngine.parseDate(task.endDate) ?: s
-                !date.isBefore(s) && !date.isAfter(e)
-            }
-            TaskType.DAILY -> {
-                val anchor = LogicalDayEngine.parseDate(task.startDate) ?: LocalDate.of(2026, 1, 1)
-                !date.isBefore(anchor)
-            }
-            TaskType.FREQUENT -> {
-                if (task.isRolledOver && task.scheduledDate == dateStr) return true
-                val anchor = LogicalDayEngine.parseDate(task.startDate ?: task.scheduledDate) ?: return false
-                if (date.isBefore(anchor)) return false
-                val cycle = task.recurrenceCycleDays.coerceAtLeast(2)
-                LogicalDayEngine.daysBetween(anchor, date) % cycle == 0L
-            }
-            TaskType.NORMAL, TaskType.OFFICIAL, TaskType.MILESTONE -> {
-                task.scheduledDate == dateStr
-            }
-        }
-    }
+    suspend fun getUncheckedSummaryForDate(logicalDate: LocalDate): Pair<List<String>, List<String>> {
+        val dateStr = logicalDate.toString()
+        val tasks = db.taskDao().getAll()
+        val completions = db.taskCompletionDao().getAll()
+            .filter { it.date == dateStr && it.isCompleted }
+            .map { it.taskId }
+            .toSet()
 
-    fun isTaskCompletedOnDate(task: TaskEntity, dayCompletion: TaskCompletionEntity?): Boolean {
-        return when (TaskType.fromString(task.taskType)) {
-            TaskType.DAILY, TaskType.FREQUENT -> dayCompletion?.isCompleted ?: false
-            else -> task.isCompleted
-        }
-    }
+        val uncheckedTasks = tasks.filter { task ->
+            task.taskType != "UNSCHEDULED" &&
+                LogicalDayEngine.shouldTaskAppearOnDate(task, logicalDate) &&
+                !(if (task.taskType == "DAILY" || task.taskType == "FREQUENT") task.id in completions else task.isCompleted)
+        }.map { it.title }
 
-    fun decodeSubtaskMap(rawJson: String?): Map<String, Boolean> {
-        if (rawJson.isNullOrBlank() || rawJson == "{}") return emptyMap()
-        return try {
-            mapJson.decodeFromString<Map<String, Boolean>>(rawJson)
-        } catch (_: Exception) {
-            emptyMap()
-        }
+        val uncheckedGoals = db.goalDao().getAll()
+            .filter { !it.isCompleted }
+            .map { it.title }
+
+        return uncheckedTasks to uncheckedGoals
     }
 }

@@ -38,31 +38,40 @@ abstract class NexaDatabase : RoomDatabase() {
     abstract fun personalNoteDao(): PersonalNoteDao
     abstract fun goalDao(): GoalDao
     abstract fun goalMilestoneDao(): GoalMilestoneDao
-    abstract fun detoxDao(): DetoxDao
+    abstract fun detoxHabitDao(): DetoxHabitDao
+    abstract fun detoxLogDao(): DetoxLogDao
     abstract fun dailyAnchorDao(): DailyAnchorDao
     abstract fun legacyMetadataDao(): LegacyMetadataDao
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val DB_NAME = "nexa_offline.db"
 
-        // Explicit migration registry — NEVER call fallbackToDestructiveMigration()
-        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            // Future schema upgrades register explicit SQL migrations here (e.g., MIGRATION_1_2)
-        )
+        val ALL_MIGRATIONS: Array<Migration> = emptyArray()
 
         @Volatile
         private var INSTANCE: NexaDatabase? = null
 
-        fun getInstance(context: Context): NexaDatabase =
-            INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    NexaDatabase::class.java,
-                    "nexa_offline.db"
-                )
-                    .addMigrations(*ALL_MIGRATIONS)
-                    .build()
-                    .also { INSTANCE = it }
+        fun getInstance(context: Context): NexaDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
             }
+        }
+
+        private fun buildDatabase(context: Context): NexaDatabase {
+            return Room.databaseBuilder(context, NexaDatabase::class.java, DB_NAME)
+                .addMigrations(*ALL_MIGRATIONS)
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO categories (id, name, colorHex, isSystem) VALUES ('cat_general', 'General', '#4C8BF5', 1)"
+                        )
+                        db.execSQL(
+                            "INSERT OR IGNORE INTO categories (id, name, colorHex, isSystem) VALUES ('cat_unscheduled', 'Unscheduled', '#F59E0B', 1)"
+                        )
+                    }
+                })
+                .build()
+        }
     }
 }

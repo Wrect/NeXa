@@ -1,8 +1,8 @@
 package com.nexa.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,137 +11,152 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.nexa.app.data.db.DailyNoteEntity
+import com.nexa.app.data.db.TaskCompletionEntity
+import com.nexa.app.data.db.TaskEntity
+import com.nexa.app.data.db.TaskHistoryEntity
 import com.nexa.app.domain.LogicalDayEngine
-import com.nexa.app.domain.WorkspaceType
-import com.nexa.app.ui.components.SectionHeaderRow
-import com.nexa.app.ui.components.formatPrettyDate
-import com.nexa.app.ui.theme.LocalNexaColors
-import com.nexa.app.ui.viewmodel.NexaUiState
+import com.nexa.app.domain.Workspace
 import java.time.LocalDate
 
 @Composable
 fun RecordsScreen(
-    uiState: NexaUiState,
-    workspace: WorkspaceType,
-    onInspectDate: (LocalDate) -> Unit,
+    workspace: Workspace,
+    tasks: List<TaskEntity>,
+    completions: List<TaskCompletionEntity>,
+    taskHistory: List<TaskHistoryEntity>,
+    dailyNotesList: List<DailyNoteEntity>,
+    onImportJson: () -> Unit,
     onExportJson: () -> Unit,
-    onImportJson: () -> Unit
+    onOpenDay: (LocalDate) -> Unit
 ) {
-    val nexa = LocalNexaColors.current
-    val wsTasks = uiState.tasks.filter { it.workspace == workspace.name }
-    val completedDirect = wsTasks.count { it.isCompleted }
-    val completedPerDay = uiState.completions.count { it.isCompleted }
-    val rolledCount = wsTasks.count { it.isRolledOver }
-    val dailyNotes = uiState.dailyNotes.filter { it.workspace == workspace.name && it.content.isNotBlank() }
+    val wsTasks = remember(tasks, workspace) { tasks.filter { it.workspace == workspace.name } }
+    val wsTaskIds = remember(wsTasks) { wsTasks.map { it.id }.toSet() }
+    val checkOffs = remember(wsTasks, completions, wsTaskIds) {
+        val oneOffDone = wsTasks.count { it.taskType != "DAILY" && it.taskType != "FREQUENT" && it.isCompleted }
+        val recurringDone = completions.count { it.taskId in wsTaskIds && it.isCompleted }
+        oneOffDone + recurringDone
+    }
+    val rolledOverCount = remember(wsTasks) { wsTasks.count { it.isRolledOver } }
+    val auditCount = remember(taskHistory, wsTaskIds) { taskHistory.count { it.taskId in wsTaskIds } }
+    val wsDailyNotes = remember(dailyNotesList, workspace) {
+        dailyNotesList.filter { it.workspace == workspace.name && it.content.isNotBlank() }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item(key = "rec_header") {
+        item(key = "header_stats") {
             Text(
-                text = if (workspace == WorkspaceType.OFFICIAL) "Official Performance & Records" else "Records & History",
-                style = MaterialTheme.typography.titleMedium
+                text = if (workspace == Workspace.OFFICIAL) "Official Performance" else "Personal Records",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
             )
-        }
-
-        item(key = "stats_row") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard("Tasks Tracked", "${wsTasks.size}", Modifier.weight(1f))
-                StatCard("Check-Offs", "${completedDirect + completedPerDay}", Modifier.weight(1f))
-            }
-        }
-        item(key = "stats_row2") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard("Rolled Over", "$rolledCount", Modifier.weight(1f))
-                StatCard("Audit Events", "${uiState.taskHistory.size}", Modifier.weight(1f))
-            }
-        }
-
-        item(key = "backup_card") {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = nexa.cardBg,
-                border = BorderStroke(1.dp, nexa.border),
-                modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                StatCard("Tasks Tracked", wsTasks.size.toString(), Modifier.weight(1f))
+                StatCard("Check-Offs", checkOffs.toString(), Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatCard("Rolled Over", rolledOverCount.toString(), Modifier.weight(1f))
+                StatCard("Audit Events", auditCount.toString(), Modifier.weight(1f))
+            }
+        }
+
+        item(key = "backup_actions") {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Offline SQLite Backup", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "All data is stored privately on-device in Room SQLite with zero internet access.",
-                        fontSize = 12.sp,
-                        color = nexa.textMuted
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onExportJson, modifier = Modifier.weight(1f)) { Text("Export JSON") }
-                        OutlinedButton(onClick = onImportJson, modifier = Modifier.weight(1f)) { Text("Import JSON") }
+                    Text("Offline SQLite Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onImportJson, modifier = Modifier.weight(1f)) {
+                            Text("Import JSON")
+                        }
+                        Button(onClick = onExportJson, modifier = Modifier.weight(1f)) {
+                            Text("Export JSON")
+                        }
                     }
                 }
             }
         }
 
-        item(key = "daily_notes_hist_hdr") {
-            SectionHeaderRow(title = "Daily Notes History (${workspace.label})", countText = "${dailyNotes.size}")
+        item(key = "daily_notes_header") {
+            Text(
+                text = "Daily Notes History (${wsDailyNotes.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        if (dailyNotes.isEmpty()) {
-            item(key = "empty_rec_notes") {
-                Text("No Daily Notes logged yet for ${workspace.label}.", color = nexa.textMuted, fontSize = 13.sp)
+        if (wsDailyNotes.isEmpty()) {
+            item(key = "no_daily_notes") {
+                Text(
+                    "No daily notes recorded for ${workspace.label} yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else {
-            items(dailyNotes, key = { "${it.date}::${it.workspace}" }) { dn ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = nexa.cardBg,
-                    border = BorderStroke(1.dp, nexa.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            items(wsDailyNotes, key = { "${it.date}_${it.workspace}" }) { note ->
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(formatPrettyDate(dn.date), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(note.date, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             TextButton(onClick = {
-                                LogicalDayEngine.parseDate(dn.date)?.let(onInspectDate)
-                            }) { Text("Open Day", fontSize = 11.5.sp) }
+                                val parsed = LogicalDayEngine.parseDateOrNull(note.date) ?: LocalDate.now()
+                                onOpenDay(parsed)
+                            }) {
+                                Text("Open Day")
+                            }
                         }
-                        Text(dn.content, fontSize = 12.5.sp, color = nexa.textMuted)
+                        Text(
+                            text = note.content,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
         }
-
-        item { Spacer(Modifier.height(78.dp)) }
     }
 }
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    val nexa = LocalNexaColors.current
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = nexa.cardBg,
-        border = BorderStroke(1.dp, nexa.border),
-        modifier = modifier
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(label, fontSize = 11.5.sp, color = nexa.textMuted)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

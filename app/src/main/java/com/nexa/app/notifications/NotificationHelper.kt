@@ -15,68 +15,64 @@ import com.nexa.app.MainActivity
 import com.nexa.app.R
 
 object NotificationHelper {
-    const val CHANNEL_ID = "nexa_unchecked_review_channel"
-    const val NOTIFICATION_ID_REVIEW = 1001
-    const val NOTIFICATION_ID_TEST = 1002
-    const val EXTRA_OPEN_REVIEW_POPUP = "open_review_popup"
+    const val CHANNEL_ID = "nexa_unchecked_alerts"
+    const val NOTIFICATION_ID = 1001
+    const val EXTRA_OPEN_REVIEW_POPUP = "extra_open_review_popup"
 
     fun ensureChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Nexa Unchecked Review Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Daily review notifications for unchecked scheduled tasks and goals (excludes Unscheduled items)."
-            }
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Unchecked Items Reminder",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Daily offline reminder for unchecked scheduled tasks and goals"
         }
+        manager.createNotificationChannel(channel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else true
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
     }
 
-    fun showUncheckedReviewNotification(
+    fun showUncheckedReminder(
         context: Context,
         taskCount: Int,
         goalCount: Int,
-        logicalDate: String,
         isTest: Boolean = false
-    ): Boolean {
+    ) {
+        if (!hasNotificationPermission(context)) return
         ensureChannel(context)
-        if (!hasNotificationPermission(context)) return false
 
-        val total = taskCount + goalCount
-        val title = if (isTest) {
-            "Nexa Test Notification"
-        } else {
-            "Nexa Review — $total unchecked item${if (total == 1) "" else "s"}"
-        }
-        val body = if (isTest) {
-            if (total == 0) {
-                "Alerts are working! No unchecked scheduled items for $logicalDate (Unscheduled items excluded)."
-            } else {
-                "Alerts are working! $taskCount task(s) and $goalCount goal(s) remain for $logicalDate. Tap to review."
-            }
-        } else {
-            "$taskCount scheduled task(s) and $goalCount goal(s) remain for $logicalDate before the 08:00 AM lock. Tap to review."
-        }
-
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_REVIEW_POPUP, true)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            if (isTest) 2002 else 2001,
-            launchIntent,
+            2001,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        val total = taskCount + goalCount
+        val title = if (isTest && total == 0) {
+            "Nexa Test Alert · All Clear"
+        } else {
+            "Nexa Daily Review · $total unchecked"
+        }
+        val body = if (total == 0) {
+            "Zero unchecked scheduled tasks or goals right now. Tap to open review."
+        } else {
+            "$taskCount scheduled task(s) and $goalCount goal(s) still open before 08:00 AM."
+        }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_nexa)
@@ -88,14 +84,9 @@ object NotificationHelper {
             .setContentIntent(pendingIntent)
             .build()
 
-        return try {
-            NotificationManagerCompat.from(context).notify(
-                if (isTest) NOTIFICATION_ID_TEST else NOTIFICATION_ID_REVIEW,
-                notification
-            )
-            true
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
-            false
         }
     }
 }

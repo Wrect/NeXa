@@ -1,7 +1,5 @@
 package com.nexa.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,372 +8,304 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nexa.app.data.db.TaskEntity
-import com.nexa.app.domain.LogicalDayEngine
-import com.nexa.app.domain.MainNavTab
-import com.nexa.app.domain.WorkspaceType
-import com.nexa.app.ui.components.AddEditTaskDialog
-import com.nexa.app.ui.components.FullCalendarBottomSheet
-import com.nexa.app.ui.components.ReviewPopupDialog
-import com.nexa.app.ui.components.ScrollableDateStripCard
-import com.nexa.app.ui.theme.LocalNexaColors
+import com.nexa.app.domain.MainTab
+import com.nexa.app.domain.Workspace
 import com.nexa.app.ui.viewmodel.NexaViewModel
 
 @Composable
-fun NexaRootShell(
+fun MainShell(
     viewModel: NexaViewModel,
-    onRequestImportJson: () -> Unit,
-    onRequestExportJson: () -> Unit,
-    onRequestTestNotification: () -> Unit
+    onImportJson: () -> Unit,
+    onExportJson: () -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val workspace by viewModel.activeWorkspace.collectAsStateWithLifecycle()
-    val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
-    val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
-    val showPersonalNotes by viewModel.showPersonalNotesSheet.collectAsStateWithLifecycle()
-    val showReviewPopup by viewModel.showReviewPopup.collectAsStateWithLifecycle()
-    val reviewSummary by viewModel.reviewSummary.collectAsStateWithLifecycle()
-    val taskFilter by viewModel.taskFilter.collectAsStateWithLifecycle()
-    val goalFilter by viewModel.goalFilter.collectAsStateWithLifecycle()
-    val notesFilter by viewModel.notesFilter.collectAsStateWithLifecycle()
-    val bannerMessage by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsState()
+    val workspace by viewModel.workspace.collectAsState()
+    val activeTab by viewModel.activeTab.collectAsState()
+    val selectedDate by viewModel.selectedDate.collectAsState()
+    val categories by viewModel.categories.collectAsState()
+    val tasks by viewModel.tasks.collectAsState()
+    val subtasks by viewModel.subtasks.collectAsState()
+    val completions by viewModel.completions.collectAsState()
+    val taskDayNotes by viewModel.taskDayNotes.collectAsState()
+    val taskHistory by viewModel.taskHistory.collectAsState()
+    val dailyNotes by viewModel.dailyNotes.collectAsState()
+    val dailyNotesList by viewModel.dailyNotesList.collectAsState()
+    val personalNotes by viewModel.personalNotes.collectAsState()
+    val goalUiModels by viewModel.goalUiModels.collectAsState()
+    val detoxHabits by viewModel.detoxHabits.collectAsState()
+    val detoxUiModels by viewModel.detoxUiModels.collectAsState()
+    val dailyAnchors by viewModel.dailyAnchors.collectAsState()
+    val legacyMetadata by viewModel.legacyMetadata.collectAsState()
+
+    val taskFilter by viewModel.taskFilter.collectAsState()
+    val goalFilter by viewModel.goalFilter.collectAsState()
+    val notesFilter by viewModel.notesFilter.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(bannerMessage) {
-        if (!bannerMessage.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(bannerMessage!!)
-            viewModel.clearBanner()
+    LaunchedEffect(statusMessage) {
+        val msg = statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
         }
     }
 
-    if (!uiState.settings.hasCompletedOnboarding) {
-        OnboardingScreen(
-            onImportJson = onRequestImportJson,
-            onStartFresh = { viewModel.startFresh() }
+    val navTabs = if (workspace == Workspace.PERSONAL) {
+        listOf(
+            MainTab.TASKS to "Tasks",
+            MainTab.GOALS to "Goals",
+            MainTab.DETOX to "Detox",
+            MainTab.RECORDS to "Records",
+            MainTab.SETTINGS to "Settings"
         )
-        return
-    }
-
-    if (showPersonalNotes) {
-        PersonalNotesScreen(
-            uiState = uiState,
-            filter = notesFilter,
-            viewModel = viewModel,
-            onClose = { viewModel.setShowPersonalNotes(false) }
-        )
-        return
-    }
-
-    val nexa = LocalNexaColors.current
-    var showFullCalendar by remember { mutableStateOf(false) }
-    var showTaskDialog by remember { mutableStateOf(false) }
-    var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
-
-    val navTabs = if (workspace == WorkspaceType.OFFICIAL) {
-        listOf(MainNavTab.TASKS, MainNavTab.RECORDS, MainNavTab.SETTINGS)
     } else {
-        listOf(MainNavTab.TASKS, MainNavTab.GOALS, MainNavTab.DETOX, MainNavTab.RECORDS, MainNavTab.SETTINGS)
+        listOf(
+            MainTab.TASKS to "Tasks",
+            MainTab.RECORDS to "Performance",
+            MainTab.SETTINGS to "Settings"
+        )
     }
 
     Scaffold(
-        containerColor = nexa.pageBg,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        floatingActionButton = {
-            if (activeTab == MainNavTab.TASKS && !LogicalDayEngine.isPastLogicalDay(selectedDate)) {
-                FloatingActionButton(onClick = { editingTask = null; showTaskDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Task")
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            if (activeTab != MainTab.PERSONAL_NOTES) {
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Nexa",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            SingleChoiceSegmentedButtonRow {
+                                Workspace.entries.forEachIndexed { idx, ws ->
+                                    SegmentedButton(
+                                        selected = workspace == ws,
+                                        onClick = { viewModel.setWorkspace(ws) },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, Workspace.entries.size)
+                                    ) {
+                                        Text(ws.label)
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { viewModel.setDarkTheme(!settings.isDarkTheme) }) {
+                                Icon(
+                                    imageVector = if (settings.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                    contentDescription = "Toggle Theme"
+                                )
+                            }
+                        }
+
+                        // Prominent single-tap Personal Notes bar
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setActiveTab(MainTab.PERSONAL_NOTES) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Notes,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Personal Notes (${personalNotes.size}) · Quick Notes, Rants & Ideas",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                Icon(
+                                    Icons.Default.ArrowForward,
+                                    contentDescription = "Open Personal Notes",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = nexa.cardBg) {
-                navTabs.forEach { tab ->
-                    val icon = when (tab) {
-                        MainNavTab.TASKS -> Icons.Default.CheckCircle
-                        MainNavTab.GOALS -> Icons.Default.Flag
-                        MainNavTab.DETOX -> Icons.Default.Shield
-                        MainNavTab.RECORDS -> Icons.Default.BarChart
-                        MainNavTab.SETTINGS -> Icons.Default.Settings
+            if (activeTab != MainTab.PERSONAL_NOTES) {
+                NavigationBar {
+                    navTabs.forEach { (tab, label) ->
+                        val icon = when (tab) {
+                            MainTab.TASKS -> Icons.Default.CheckCircle
+                            MainTab.GOALS -> Icons.Default.Flag
+                            MainTab.DETOX -> Icons.Default.SelfImprovement
+                            MainTab.RECORDS -> Icons.Default.Analytics
+                            MainTab.SETTINGS -> Icons.Default.Settings
+                            MainTab.PERSONAL_NOTES -> Icons.Default.Notes
+                        }
+                        NavigationBarItem(
+                            selected = activeTab == tab,
+                            onClick = { viewModel.setActiveTab(tab) },
+                            icon = { Icon(icon, contentDescription = label) },
+                            label = { Text(label) }
+                        )
                     }
-                    val label = if (workspace == WorkspaceType.OFFICIAL && tab == MainNavTab.RECORDS) "Performance" else tab.label
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { viewModel.setActiveTab(tab) },
-                        icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
-                        label = { Text(label, fontSize = 10.5.sp) }
-                    )
                 }
             }
         }
-    ) { padding ->
-        Column(
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(innerPadding)
         ) {
-            // Top Bar: Nexa Brand + Prominent Standalone PERSONAL NOTES Bar + Personal/Official Toggle + Theme
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = nexa.cardBg,
-                border = BorderStroke(1.dp, nexa.border),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(nexa.elevatedBg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("N", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
-                            }
-                            Text("Nexa", style = MaterialTheme.typography.titleMedium)
-                        }
-
-                        // Segmented Personal / Official Workspace Switcher
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(nexa.elevatedBg)
-                                .padding(2.dp)
-                        ) {
-                            WorkspaceType.entries.forEach { ws ->
-                                val active = workspace == ws
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                        .clickable { viewModel.setWorkspace(ws) }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = ws.label,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.White else nexa.textMuted
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { viewModel.setDarkTheme(!uiState.settings.isDarkTheme) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    if (uiState.settings.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = "Toggle Theme",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Prominently Anchored Standalone Personal Notes Quick Bar (Top of Main Window!)
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = nexa.elevatedBg,
-                        border = BorderStroke(1.dp, nexa.borderStrong),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.setShowPersonalNotes(true) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.Notes, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = "Personal Notes (${uiState.personalNotes.size})",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            Text(
-                                text = "Quick Notes, Rants & Ideas →",
-                                fontSize = 11.sp,
-                                color = nexa.textMuted
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Shared Scrollable Calendar Strip (on Tasks & Goals screens)
-            if (activeTab == MainNavTab.TASKS || activeTab == MainNavTab.GOALS) {
-                ScrollableDateStripCard(
+            when (activeTab) {
+                MainTab.TASKS -> TasksScreen(
+                    workspace = workspace,
                     selectedDate = selectedDate,
-                    uiState = uiState,
-                    repository = viewModel.repository,
-                    onSelectDate = { viewModel.setSelectedDate(it) },
-                    onOpenFullCalendar = { showFullCalendar = true },
-                    onOpenPersonalNotesForDate = { dateStr ->
-                        viewModel.updateNotesFilter { it.copy(onlyCalendarPinned = true, searchQuery = dateStr) }
-                        viewModel.setShowPersonalNotes(true)
-                    }
+                    settings = settings,
+                    categories = categories,
+                    tasks = tasks,
+                    subtasks = subtasks,
+                    completions = completions,
+                    taskDayNotes = taskDayNotes,
+                    taskHistory = taskHistory,
+                    dailyNotes = dailyNotes,
+                    dailyAnchors = dailyAnchors,
+                    goals = goalUiModels,
+                    detoxHabits = detoxHabits,
+                    personalNotes = personalNotes,
+                    filter = taskFilter,
+                    onSelectDate = viewModel::setSelectedDate,
+                    onUpdateFilter = viewModel::updateTaskFilter,
+                    onSaveTask = viewModel::saveTask,
+                    onToggleTaskCompletion = viewModel::toggleTaskCompletion,
+                    onToggleSubtask = viewModel::toggleSubtask,
+                    onUpdateSubtasksList = viewModel::updateSubtasksList,
+                    onTogglePin = viewModel::toggleTaskPin,
+                    onUpdateCustomFill = viewModel::updateTaskCustomFill,
+                    onDelayTask = viewModel::delayTask,
+                    onScheduleUnscheduled = viewModel::scheduleUnscheduledTask,
+                    onDeleteTask = viewModel::deleteTask,
+                    onUpdateTaskDayNote = viewModel::updateTaskDayNoteDebounced,
+                    onUpdateDailyNote = viewModel::updateDailyNoteDebounced,
+                    onUpsertCategory = viewModel::upsertCategory,
+                    onDeleteCategory = viewModel::deleteCategory,
+                    onAddAnchor = viewModel::addDailyAnchor,
+                    onDeleteAnchor = viewModel::deleteDailyAnchor,
+                    onOpenPinnedNotes = viewModel::openPersonalNotesPinnedOn
                 )
-            }
-
-            // Active Screen Content
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (activeTab) {
-                    MainNavTab.TASKS -> TasksScreen(
-                        uiState = uiState,
-                        workspace = workspace,
-                        selectedDate = selectedDate,
-                        filter = taskFilter,
-                        viewModel = viewModel,
-                        onRequestEditTask = { task ->
-                            editingTask = task
-                            showTaskDialog = true
-                        }
-                    )
-                    MainNavTab.GOALS -> GoalsScreen(
-                        uiState = uiState,
-                        filter = goalFilter,
-                        viewModel = viewModel
-                    )
-                    MainNavTab.DETOX -> DetoxScreen(
-                        uiState = uiState,
-                        viewModel = viewModel
-                    )
-                    MainNavTab.RECORDS -> RecordsScreen(
-                        uiState = uiState,
-                        workspace = workspace,
-                        onInspectDate = { d ->
-                            viewModel.setSelectedDate(d)
-                            viewModel.setActiveTab(MainNavTab.TASKS)
-                        },
-                        onExportJson = onRequestExportJson,
-                        onImportJson = onRequestImportJson
-                    )
-                    MainNavTab.SETTINGS -> SettingsScreen(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        onRequestImportJson = onRequestImportJson,
-                        onRequestExportJson = onRequestExportJson,
-                        onRequestTestNotification = onRequestTestNotification
-                    )
-                }
+                MainTab.GOALS -> GoalsScreen(
+                    goals = goalUiModels,
+                    categories = categories,
+                    filter = goalFilter,
+                    onUpdateFilter = viewModel::updateGoalFilter,
+                    onSaveGoal = viewModel::saveGoal,
+                    onToggleGoalComplete = viewModel::toggleGoalComplete,
+                    onToggleMilestone = viewModel::toggleGoalMilestone,
+                    onDelayGoal = viewModel::delayGoal,
+                    onDeleteGoal = viewModel::deleteGoal
+                )
+                MainTab.DETOX -> DetoxScreen(
+                    habits = detoxUiModels,
+                    onSaveHabit = viewModel::saveDetoxHabit,
+                    onDeleteHabit = viewModel::deleteDetoxHabit,
+                    onLogEvent = viewModel::logDetoxEvent
+                )
+                MainTab.RECORDS -> RecordsScreen(
+                    workspace = workspace,
+                    tasks = tasks,
+                    completions = completions,
+                    taskHistory = taskHistory,
+                    dailyNotesList = dailyNotesList,
+                    onImportJson = onImportJson,
+                    onExportJson = onExportJson,
+                    onOpenDay = { date -> viewModel.openDayInTasks(date, workspace) }
+                )
+                MainTab.SETTINGS -> SettingsScreen(
+                    settings = settings,
+                    legacyMetadata = legacyMetadata,
+                    onSetFlagSecure = viewModel::setFlagSecure,
+                    onSetAppLock = viewModel::setAppLock,
+                    onSetUncheckedAlertEnabled = viewModel::setUncheckedAlertEnabled,
+                    onSetUncheckedAlertTime = viewModel::setUncheckedAlertTime,
+                    onTestNotification = viewModel::fireTestNotification,
+                    onSetRolloverEnabled = viewModel::setRolloverEnabled,
+                    onSetRolloverColor = viewModel::setRolloverColor,
+                    onSetRolloverIntensity = viewModel::setRolloverIntensity,
+                    onSetUnscheduledColor = viewModel::setUnscheduledColor,
+                    onSetUnscheduledOpacity = viewModel::setUnscheduledOpacity,
+                    onSetDarkTheme = viewModel::setDarkTheme,
+                    onSetCompactDensity = viewModel::setCompactDensity,
+                    onImportJson = onImportJson,
+                    onExportJson = onExportJson
+                )
+                MainTab.PERSONAL_NOTES -> PersonalNotesScreen(
+                    notes = personalNotes,
+                    filter = notesFilter,
+                    isGridMode = settings.personalNotesGridMode,
+                    onUpdateFilter = viewModel::updateNotesFilter,
+                    onToggleGridMode = viewModel::setPersonalNotesGridMode,
+                    onSaveNote = viewModel::savePersonalNote,
+                    onToggleChecklistItem = viewModel::togglePersonalNoteChecklistItem,
+                    onDeleteNote = viewModel::deletePersonalNote,
+                    onBack = { viewModel.setActiveTab(MainTab.TASKS) }
+                )
             }
         }
-    }
-
-    if (showFullCalendar) {
-        FullCalendarBottomSheet(
-            selectedDate = selectedDate,
-            uiState = uiState,
-            repository = viewModel.repository,
-            onDismiss = { showFullCalendar = false },
-            onSelectDate = { viewModel.setSelectedDate(it) }
-        )
-    }
-
-    if (showTaskDialog) {
-        val dateStr = LogicalDayEngine.formatDate(selectedDate)
-        val existingSubs = editingTask?.let { t -> uiState.subtasks.filter { it.taskId == t.id } } ?: emptyList()
-        val existingDayNote = editingTask?.let { t ->
-            uiState.taskDayNotes.firstOrNull { it.taskId == t.id && it.date == dateStr }?.content
-        } ?: ""
-        AddEditTaskDialog(
-            workspace = workspace,
-            selectedDate = selectedDate,
-            existingTask = editingTask,
-            existingSubtasks = existingSubs,
-            existingDayNote = existingDayNote,
-            categories = uiState.categories,
-            onDismiss = { showTaskDialog = false; editingTask = null },
-            onSave = { title, type, catId, urg, fillHex, pinned, schedDate, sDate, eDate, win, sTime, eTime, dTime, cycle, subs, noteTxt ->
-                viewModel.saveTask(
-                    existingId = editingTask?.id,
-                    workspace = workspace,
-                    title = title,
-                    taskType = type,
-                    categoryId = catId,
-                    urgency = urg,
-                    customFillHex = fillHex,
-                    isPinned = pinned,
-                    scheduledDate = schedDate,
-                    startDate = sDate,
-                    endDate = eDate,
-                    timeWindow = win,
-                    startTime = sTime,
-                    endTime = eTime,
-                    deadlineTime = dTime,
-                    recurrenceCycleDays = cycle,
-                    subtasks = subs,
-                    dayNoteDate = dateStr,
-                    dayNoteText = noteTxt
-                )
-                showTaskDialog = false
-                editingTask = null
-            }
-        )
-    }
-
-    if (showReviewPopup && reviewSummary != null) {
-        ReviewPopupDialog(
-            summary = reviewSummary!!,
-            onReviewNow = {
-                viewModel.dismissReviewPopup()
-                viewModel.jumpToToday()
-                viewModel.setActiveTab(MainNavTab.TASKS)
-            },
-            onDismiss = { viewModel.dismissReviewPopup() }
-        )
     }
 }

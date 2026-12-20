@@ -1,15 +1,13 @@
 package com.nexa.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,319 +16,147 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nexa.app.data.db.DetoxHabitEntity
-import com.nexa.app.domain.DetoxCalculator
-import com.nexa.app.domain.DetoxEventType
-import com.nexa.app.domain.LogicalDayEngine
-import com.nexa.app.ui.components.CompactBadge
-import com.nexa.app.ui.components.formatPrettyDate
-import com.nexa.app.ui.theme.LocalNexaColors
-import com.nexa.app.ui.viewmodel.NexaUiState
-import com.nexa.app.ui.viewmodel.NexaViewModel
+import com.nexa.app.domain.DetoxBadgeInfo
+import com.nexa.app.domain.DetoxHabitUiModel
+import com.nexa.app.ui.components.NexaDatePickerField
 import java.util.UUID
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetoxScreen(
-    uiState: NexaUiState,
-    viewModel: NexaViewModel
+    habits: List<DetoxHabitUiModel>,
+    onSaveHabit: (DetoxHabitEntity) -> Unit,
+    onDeleteHabit: (String) -> Unit,
+    onLogEvent: (habit: DetoxHabitEntity, eventType: String, note: String, minutesUsed: Int?) -> Unit
 ) {
-    val nexa = LocalNexaColors.current
-    val logsByHabit = remember(uiState.detoxLogs) { uiState.detoxLogs.groupBy { it.habitId } }
-    val today = LogicalDayEngine.currentLogicalDate()
-
-    var showHabitEditor by remember { mutableStateOf(false) }
+    var showAddEdit by remember { mutableStateOf(false) }
     var editingHabit by remember { mutableStateOf<DetoxHabitEntity?>(null) }
-    var confirmBreachHabit by remember { mutableStateOf<DetoxHabitEntity?>(null) }
+    var breachConfirmHabit by remember { mutableStateOf<DetoxHabitEntity?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item(key = "detox_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Detox & Leverage Limits", style = MaterialTheme.typography.titleMedium)
-                    Text("Aligned to 08:00 AM cutoff · 13 positive & 3 negative badges", fontSize = 11.5.sp, color = nexa.textMuted)
-                }
-                Button(onClick = { editingHabit = null; showHabitEditor = true }) {
-                    Text("+ Habit", fontSize = 12.sp)
-                }
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(onClick = {
+                editingHabit = null
+                showAddEdit = true
+            }) {
+                Icon(Icons.Default.Add, contentDescription = "Add Detox Habit")
             }
         }
-
-        if (uiState.detoxHabits.isEmpty()) {
-            item(key = "empty_detox") {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = nexa.cardBg,
-                    border = BorderStroke(1.dp, nexa.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No detox habits tracked yet", fontWeight = FontWeight.SemiBold, color = nexa.textMuted)
-                        Text(
-                            "Add habits with custom free-text leverage limits (e.g. \"Eat 1 burger\" with optional timer).",
-                            fontSize = 12.sp,
-                            color = nexa.textDim
-                        )
-                    }
-                }
+    ) { innerPadding ->
+        if (habits.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "No detox habits tracked yet. Tap + to set a rule & leverage limit.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else {
-            items(uiState.detoxHabits, key = { it.id }) { habit ->
-                val logs = logsByHabit[habit.id].orEmpty()
-                val stats = remember(habit, logs) { DetoxCalculator.calculateStats(habit, logs) }
-                val isTodayLeverage = DetoxCalculator.isLeverageDay(habit, today)
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = nexa.cardBg,
-                    border = BorderStroke(1.dp, if (isTodayLeverage) nexa.levBorder else nexa.border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(habit.name, style = MaterialTheme.typography.titleSmall)
-                                Text(habit.regularRule, fontSize = 12.sp, color = nexa.textMuted)
-                            }
-                            CompactBadge(
-                                text = "${stats.streakDays}d ${stats.streakExtraHours}h clean",
-                                containerColor = nexa.urgGreenBg,
-                                contentColor = nexa.urgGreenText
-                            )
-                        }
-
-                        // Transparent Math & Totals
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CompactBadge("Total Clean: ${stats.totalCleanDays}d", nexa.elevatedBg, nexa.textMuted)
-                            CompactBadge("Skips: ${stats.skipCount}", nexa.elevatedBg, nexa.textMuted)
-                            CompactBadge("Slips: ${stats.slipCount}", nexa.elevatedBg, nexa.textMuted)
-                            CompactBadge("Breaches: ${stats.breachCount}", nexa.elevatedBg, nexa.coral)
-                        }
-
-                        // Custom Leverage Rule Box
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isTodayLeverage) nexa.levBg else nexa.elevatedBg,
-                            border = BorderStroke(1.dp, if (isTodayLeverage) nexa.levBorder else nexa.border),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = if (isTodayLeverage) "LEVERAGE DAY ACTIVE TODAY" else "Custom Leverage Rule",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isTodayLeverage) nexa.levText else nexa.textMuted
-                                )
-                                Text(
-                                    text = habit.leverageRuleText.ifBlank { "No custom leverage rule set" } +
-                                        (habit.leverageTimeLimitMinutes?.let { " · Time Cap: ${it}m" } ?: " · No timer limit"),
-                                    fontSize = 12.5.sp,
-                                    color = if (isTodayLeverage) nexa.levText else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (habit.replacementAction.isNotBlank()) {
-                                    Text("Instead: ${habit.replacementAction}", fontSize = 11.5.sp, color = nexa.textMuted)
-                                }
-                            }
-                        }
-
-                        // 13 Positive Milestone Badges (Day 1 through Day 90)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "Positive Milestone Badges (${stats.unlockedPositiveBadges.size}/13 unlocked" +
-                                    (stats.nextMilestoneDays?.let { " · Next: Day $it" } ?: " · Max Reached") + ")",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = nexa.textMuted
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                DetoxCalculator.POSITIVE_MILESTONES.forEach { badge ->
-                                    val unlocked = stats.unlockedPositiveBadges.any { it.key == badge.key }
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(nexa.elevatedBg)
-                                            .border(
-                                                1.dp,
-                                                if (unlocked) nexa.sage else nexa.border,
-                                                RoundedCornerShape(8.dp)
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 5.dp)
-                                            .alpha(if (unlocked) 1f else 0.30f)
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = badge.drawableRes),
-                                            contentDescription = badge.label,
-                                            modifier = Modifier.size(34.dp)
-                                        )
-                                        Text(badge.label, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-
-                        // Negative Badges Timeline (Skip / Slip / Leverage Breach)
-                        if (stats.negativeBadgeEvents.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Negative Badge Log (${stats.negativeBadgeEvents.size})", fontSize = 11.sp, color = nexa.coral, fontWeight = FontWeight.SemiBold)
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    stats.negativeBadgeEvents.take(10).forEach { (log, spec) ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(7.dp))
-                                                .background(nexa.urgRedBg)
-                                                .padding(horizontal = 7.dp, vertical = 4.dp)
-                                        ) {
-                                            Image(
-                                                painter = painterResource(id = spec.drawableRes),
-                                                contentDescription = spec.label,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                            Column {
-                                                Text(spec.label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = nexa.urgRedText)
-                                                Text(formatPrettyDate(log.logicalDate), fontSize = 9.sp, color = nexa.urgRedText.copy(alpha = 0.8f))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Actions Row
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(onClick = { viewModel.logDetoxEvent(habit, DetoxEventType.CLEAN) }) {
-                                Text("Clean Day", fontSize = 11.sp)
-                            }
-                            if (isTodayLeverage) {
-                                OutlinedButton(onClick = { viewModel.logDetoxEvent(habit, DetoxEventType.LEVERAGE_OK) }) {
-                                    Text("Leverage OK", fontSize = 11.sp)
-                                }
-                            }
-                            OutlinedButton(onClick = { viewModel.logDetoxEvent(habit, DetoxEventType.SKIP) }) {
-                                Text("Skip Day", fontSize = 11.sp)
-                            }
-                            OutlinedButton(onClick = { viewModel.logDetoxEvent(habit, DetoxEventType.SLIP) }) {
-                                Text("Slip", fontSize = 11.sp, color = nexa.coral)
-                            }
-                            Button(
-                                onClick = { confirmBreachHabit = habit },
-                                colors = ButtonDefaults.buttonColors(containerColor = nexa.coral)
-                            ) {
-                                Text("Leverage Breach", fontSize = 11.sp)
-                            }
-                            TextButton(onClick = { editingHabit = habit; showHabitEditor = true }) {
-                                Text("Edit", fontSize = 11.sp)
-                            }
-                            TextButton(onClick = { viewModel.deleteDetoxHabit(habit.id) }) {
-                                Text("Delete", fontSize = 11.sp, color = nexa.coral)
-                            }
-                        }
-                    }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 88.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(habits, key = { it.entity.id }) { ui ->
+                    DetoxHabitCard(
+                        ui = ui,
+                        onEdit = {
+                            editingHabit = ui.entity
+                            showAddEdit = true
+                        },
+                        onDelete = { onDeleteHabit(ui.entity.id) },
+                        onLogClean = { onLogEvent(ui.entity, "CLEAN", "", null) },
+                        onLogLeverageOk = { onLogEvent(ui.entity, "LEVERAGE_OK", "", ui.entity.leverageTimeLimitMinutes) },
+                        onLogSkip = { onLogEvent(ui.entity, "SKIP", "Skipped a day", null) },
+                        onLogSlip = { onLogEvent(ui.entity, "SLIP", "Slipped", null) },
+                        onRequestBreach = { breachConfirmHabit = ui.entity }
+                    )
                 }
             }
         }
-
-        item(key = "detox_bottom_pad") { Spacer(Modifier.height(78.dp)) }
     }
 
-    if (showHabitEditor) {
-        DetoxHabitEditorDialog(
+    if (showAddEdit) {
+        AddEditDetoxHabitDialog(
             existing = editingHabit,
-            onDismiss = { showHabitEditor = false; editingHabit = null },
-            onSave = { updated ->
-                viewModel.saveDetoxHabit(updated)
-                showHabitEditor = false
-                editingHabit = null
+            onDismiss = { showAddEdit = false },
+            onSave = { h ->
+                onSaveHabit(h)
+                showAddEdit = false
             }
         )
     }
 
-    confirmBreachHabit?.let { habit ->
-        var breachNote by remember { mutableStateOf("") }
+    val bHabit = breachConfirmHabit
+    if (bHabit != null) {
         AlertDialog(
-            onDismissRequest = { confirmBreachHabit = null },
-            title = { Text("Confirm Leverage Limit Breach") },
+            onDismissRequest = { breachConfirmHabit = null },
+            title = { Text("Confirm Leverage Limit Breach?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Exceeding the custom leverage limit for '${habit.name}' will immediately reset BOTH its streak AND all active positive badges, and award a negative Leverage Breach badge. Other habits remain untouched.",
-                        fontSize = 12.5.sp
-                    )
-                    OutlinedTextField(
-                        value = breachNote,
-                        onValueChange = { breachNote = it },
-                        label = { Text("Optional Note / Trigger") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                Text(
+                    "Breaching the leverage limit for \"${bHabit.name}\" will reset BOTH its clean streak AND its active positive badges, and award a Leverage Breach badge. Other habits remain untouched."
+                )
             },
             confirmButton = {
                 Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
-                        viewModel.logDetoxEvent(habit, DetoxEventType.LEVERAGE_BREACH, breachNote)
-                        confirmBreachHabit = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = nexa.coral)
-                ) { Text("Reset Streak & Badges") }
+                        onLogEvent(bHabit, "LEVERAGE_BREACH", "Breached leverage limit", null)
+                        breachConfirmHabit = null
+                    }
+                ) {
+                    Text("Confirm Breach")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { confirmBreachHabit = null }) { Text("Cancel") }
+                TextButton(onClick = { breachConfirmHabit = null }) { Text("Cancel") }
             }
         )
     }
@@ -338,95 +164,287 @@ fun DetoxScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetoxHabitEditorDialog(
+private fun DetoxHabitCard(
+    ui: DetoxHabitUiModel,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onLogClean: () -> Unit,
+    onLogLeverageOk: () -> Unit,
+    onLogSkip: () -> Unit,
+    onLogSlip: () -> Unit,
+    onRequestBreach: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(ui.entity.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "${ui.cleanDays}d ${ui.cleanHoursRemainder}h clean",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Row {
+                    if (ui.isLeverageDayToday) {
+                        Surface(
+                            color = Color(0xFFF59E0B).copy(alpha = 0.2f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                "Leverage Day",
+                                color = Color(0xFFD97706),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Edit") }
+                    IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
+                }
+            }
+
+            if (ui.entity.regularRule.isNotBlank()) {
+                Text("Rule: ${ui.entity.regularRule}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (ui.entity.leverageRuleText.isNotBlank() || ui.entity.leverageTimeLimitMinutes != null) {
+                val cap = ui.entity.leverageTimeLimitMinutes?.let { " · Cap: ${it}m" }.orEmpty()
+                Text(
+                    "Leverage: ${ui.entity.leverageRuleText.ifBlank { "Allowed within cap" }}$cap",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            if (ui.entity.replacementAction.isNotBlank()) {
+                Text("Replacement: ${ui.entity.replacementAction}", style = MaterialTheme.typography.bodySmall)
+            }
+
+            Text(
+                text = "Clean: ${ui.totalClean} · Skips: ${ui.totalSkips} · Slips: ${ui.totalSlips} · Breaches: ${ui.totalBreaches}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (ui.earnedPositiveBadges.isNotEmpty() || ui.negativeBadges.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ui.earnedPositiveBadges.forEach { badge ->
+                        BadgeChip(badge)
+                    }
+                    ui.negativeBadges.forEach { badge ->
+                        BadgeChip(badge)
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(onClick = onLogClean, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text("Log Clean")
+                }
+                if (ui.isLeverageDayToday) {
+                    OutlinedButton(onClick = onLogLeverageOk, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                        Text("Leverage OK")
+                    }
+                }
+                OutlinedButton(onClick = onLogSkip, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text("Skip")
+                }
+                OutlinedButton(onClick = onLogSlip, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text("Slip")
+                }
+                OutlinedButton(
+                    onClick = onRequestBreach,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text("Breach")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeChip(badge: DetoxBadgeInfo) {
+    val context = LocalContext.current
+    val resId = remember(badge.drawableName) {
+        context.resources.getIdentifier(badge.drawableName, "drawable", context.packageName)
+    }
+    Surface(
+        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (resId != 0) {
+                Image(
+                    painter = painterResource(id = resId),
+                    contentDescription = badge.title,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(badge.title, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddEditDetoxHabitDialog(
     existing: DetoxHabitEntity?,
     onDismiss: () -> Unit,
     onSave: (DetoxHabitEntity) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
-    var regularRule by remember { mutableStateOf(existing?.regularRule ?: "No indulgence on regular days") }
+    var regularRule by remember { mutableStateOf(existing?.regularRule ?: "") }
     var leverageRuleText by remember { mutableStateOf(existing?.leverageRuleText ?: "") }
-    var timeLimitStr by remember { mutableStateOf(existing?.leverageTimeLimitMinutes?.toString() ?: "") }
-    var replacement by remember { mutableStateOf(existing?.replacementAction ?: "") }
-    var leverageDatesCsv by remember { mutableStateOf(existing?.leverageDatesCsv ?: "") }
+    var timeCapText by remember { mutableStateOf(existing?.leverageTimeLimitMinutes?.toString() ?: "") }
+    var replacementAction by remember { mutableStateOf(existing?.replacementAction ?: "") }
+
     val selectedWeekdays = remember {
-        mutableStateOf(
-            existing?.leverageWeekdaysCsv?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.toSet() ?: emptySet()
-        )
+        mutableStateListOf<String>().apply {
+            existing?.leverageWeekdaysCsv?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.let { addAll(it) }
+        }
     }
-    val dayNames = listOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
+    val leverageDates = remember {
+        mutableStateListOf<String>().apply {
+            existing?.leverageDatesCsv?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.let { addAll(it) }
+        }
+    }
+
+    val weekdayLabels = listOf("1" to "Mon", "2" to "Tue", "3" to "Wed", "4" to "Thu", "5" to "Fri", "6" to "Sat", "7" to "Sun")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add Detox Habit" else "Edit Detox Habit") },
+        title = { Text(if (existing == null) "New Detox Habit" else "Edit Detox Habit") },
         text = {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Habit to Break / Control") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = regularRule, onValueChange = { regularRule = it }, label = { Text("Regular Day Rule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Habit Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = regularRule,
+                    onValueChange = { regularRule = it },
+                    label = { Text("Regular Rule") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = leverageRuleText,
                     onValueChange = { leverageRuleText = it },
-                    label = { Text("Custom Leverage Limit (Free text, e.g. Eat 1 burger)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = timeLimitStr,
-                    onValueChange = { timeLimitStr = it.filter { ch -> ch.isDigit() }.take(3) },
-                    label = { Text("Optional Time Limit in Minutes (Leave blank to remove)") },
+                    label = { Text("Leverage Rule (e.g. Eat 1 burger)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = timeCapText,
+                    onValueChange = { timeCapText = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("Optional Time Cap (minutes)") },
+                    trailingIcon = {
+                        if (timeCapText.isNotEmpty()) {
+                            IconButton(onClick = { timeCapText = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear cap")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = replacementAction,
+                    onValueChange = { replacementAction = it },
+                    label = { Text("Replacement Action") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Text("Weekly Leverage Days", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    dayNames.forEach { (isoDay, lbl) ->
-                        val active = isoDay in selectedWeekdays.value
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    weekdayLabels.forEach { (num, lbl) ->
+                        val active = num in selectedWeekdays
                         FilterChip(
                             selected = active,
                             onClick = {
-                                selectedWeekdays.value = if (active) selectedWeekdays.value - isoDay else selectedWeekdays.value + isoDay
+                                if (active) selectedWeekdays.remove(num) else selectedWeekdays.add(num)
                             },
-                            label = { Text(lbl, fontSize = 11.sp) }
+                            label = { Text(lbl) }
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = leverageDatesCsv,
-                    onValueChange = { leverageDatesCsv = it },
-                    label = { Text("Specific Leverage Dates (YYYY-MM-DD, comma-separated)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+
+                Text("Specific Leverage Dates", style = MaterialTheme.typography.labelMedium)
+                NexaDatePickerField(
+                    label = "Add Leverage Date",
+                    selectedDate = null,
+                    onDateSelected = { d ->
+                        if (d !in leverageDates) leverageDates.add(d)
+                    }
                 )
-                OutlinedTextField(value = replacement, onValueChange = { replacement = it }, label = { Text("Healthy Replacement Action") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    leverageDates.forEach { d ->
+                        InputChip(
+                            selected = true,
+                            onClick = { leverageDates.remove(d) },
+                            label = { Text(d) },
+                            trailingIcon = { Icon(Icons.Default.Clear, contentDescription = "Remove", modifier = Modifier.size(14.dp)) }
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
+                enabled = name.isNotBlank(),
                 onClick = {
-                    val nowMs = System.currentTimeMillis()
+                    val now = System.currentTimeMillis()
                     onSave(
                         DetoxHabitEntity(
                             id = existing?.id ?: "detox_${UUID.randomUUID()}",
                             name = name.trim(),
                             regularRule = regularRule.trim(),
                             leverageRuleText = leverageRuleText.trim(),
-                            leverageTimeLimitMinutes = timeLimitStr.toIntOrNull(),
-                            leverageWeekdaysCsv = selectedWeekdays.value.sorted().joinToString(","),
-                            leverageDatesCsv = leverageDatesCsv.trim(),
-                            replacementAction = replacement.trim(),
-                            streakAnchorEpochMs = existing?.streakAnchorEpochMs ?: nowMs,
-                            createdAtEpochMs = existing?.createdAtEpochMs ?: nowMs
+                            leverageTimeLimitMinutes = timeCapText.toIntOrNull(),
+                            leverageWeekdaysCsv = selectedWeekdays.joinToString(","),
+                            leverageDatesCsv = leverageDates.joinToString(","),
+                            replacementAction = replacementAction.trim(),
+                            streakAnchorEpochMs = existing?.streakAnchorEpochMs ?: now,
+                            createdAtEpochMs = existing?.createdAtEpochMs ?: now
                         )
                     )
-                },
-                enabled = name.isNotBlank()
-            ) { Text("Save") }
+                }
+            ) {
+                Text("Save")
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
     )
 }

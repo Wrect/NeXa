@@ -16,13 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,27 +29,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.nexa.app.ui.theme.NexaColorUtils
+import com.nexa.app.ui.theme.ColorUtils
+
+val NEXA_CURATED_SWATCHES = listOf(
+    "#2563EB", "#0284C7", "#0D9488", "#16A34A",
+    "#65A30D", "#CA8A04", "#FF6B00", "#EA580C",
+    "#DC2626", "#E11D48", "#9333EA", "#7C3AED",
+    "#4F46E5", "#475569", "#1E293B", "#0F172A"
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorPickerDialog(
-    title: String = "Choose Custom Fill Color",
+    title: String,
     initialHex: String?,
     allowClear: Boolean = true,
-    palette: List<String> = NexaColorUtils.CURATED_PALETTE,
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit
 ) {
-    var hexInput by remember { mutableStateOf(initialHex ?: "#1E3A5F") }
-    val previewColor = NexaColorUtils.parseHexColor(hexInput)
-    val previewText = NexaColorUtils.readableForeground(previewColor)
-    val validHex = NexaColorUtils.isValidHex(hexInput)
+    var hexText by remember { mutableStateOf(initialHex ?: "#2563EB") }
+    val previewColor = ColorUtils.parseHexOrNull(hexText) ?: MaterialTheme.colorScheme.primary
+    val previewContent = ColorUtils.contrastContentColor(previewColor)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(
@@ -62,77 +63,68 @@ fun ColorPickerDialog(
                         .fillMaxWidth()
                         .height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(previewColor)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart
+                        .background(previewColor),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (validHex) "Readable Preview (${NexaColorUtils.normalizeHex(hexInput)})" else "Enter valid 6-digit hex",
-                        color = previewText,
-                        style = MaterialTheme.typography.labelMedium
+                        text = "Readable Contrast Preview",
+                        color = previewContent,
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
 
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    palette.forEach { swatchHex ->
-                        val col = NexaColorUtils.parseHexColor(swatchHex)
-                        val isSelected = hexInput.equals(swatchHex, ignoreCase = true)
+                    NEXA_CURATED_SWATCHES.forEach { swatch ->
+                        val c = ColorUtils.parseHex(swatch, Color.Gray)
+                        val selected = hexText.equals(swatch, ignoreCase = true)
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(col)
+                                .background(c)
                                 .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                                     shape = CircleShape
                                 )
-                                .clickable { hexInput = swatchHex },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = "Selected",
-                                    tint = NexaColorUtils.readableForeground(col),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
+                                .clickable { hexText = swatch }
+                        )
                     }
                 }
 
                 OutlinedTextField(
-                    value = hexInput,
-                    onValueChange = { hexInput = it.take(7) },
-                    label = { Text("Hex Code (e.g. #FF6B00)") },
+                    value = hexText,
+                    onValueChange = { hexText = it.take(9) },
+                    label = { Text("Hex Color (#RRGGBB)") },
                     singleLine = true,
-                    isError = !validHex,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
-            Button(
-                onClick = { if (validHex) onSelect(NexaColorUtils.normalizeHex(hexInput)) },
-                enabled = validHex
-            ) {
-                Text("Apply")
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (allowClear) {
-                    OutlinedButton(onClick = { onSelect(null) }) {
+                    TextButton(onClick = { onSelect(null) }) {
                         Text("Clear Fill")
                     }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
+                TextButton(onClick = {
+                    val valid = ColorUtils.parseHexOrNull(hexText)
+                    if (valid != null) {
+                        val normalized = if (hexText.startsWith("#")) hexText else "#$hexText"
+                        onSelect(normalized.uppercase())
+                    }
+                }) {
+                    Text("Apply")
                 }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
         }
     )

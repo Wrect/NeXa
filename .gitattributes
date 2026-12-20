@@ -3,3 +3,5 @@
 *.webp binary
 *.jpg binary
 *.jar binary
+*.keystore binary
+*.jks binary

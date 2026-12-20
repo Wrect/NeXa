@@ -1,124 +1,84 @@
 package com.nexa.app.domain
 
-import com.nexa.app.R
 import com.nexa.app.data.db.DetoxHabitEntity
 import com.nexa.app.data.db.DetoxLogEntity
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-
-data class BadgeSpec(
-    val key: String,
-    val label: String,
-    val milestoneDays: Int?,
-    val isPositive: Boolean,
-    val drawableRes: Int
-)
-
-data class DetoxStats(
-    val streakDays: Int,
-    val streakExtraHours: Int,
-    val totalCleanDays: Int,
-    val skipCount: Int,
-    val slipCount: Int,
-    val breachCount: Int,
-    val unlockedPositiveBadges: List<BadgeSpec>,
-    val nextMilestoneDays: Int?,
-    val negativeBadgeEvents: List<Pair<DetoxLogEntity, BadgeSpec>>
-)
+import java.time.temporal.ChronoUnit
 
 object DetoxCalculator {
-    val POSITIVE_MILESTONES: List<BadgeSpec> = listOf(
-        BadgeSpec("badge_pos_01d", "Day 1", 1, true, R.drawable.badge_pos_01d),
-        BadgeSpec("badge_pos_03d", "Day 3", 3, true, R.drawable.badge_pos_03d),
-        BadgeSpec("badge_pos_05d", "Day 5", 5, true, R.drawable.badge_pos_05d),
-        BadgeSpec("badge_pos_07d", "Day 7", 7, true, R.drawable.badge_pos_07d),
-        BadgeSpec("badge_pos_10d", "Day 10", 10, true, R.drawable.badge_pos_10d),
-        BadgeSpec("badge_pos_12d", "Day 12", 12, true, R.drawable.badge_pos_12d),
-        BadgeSpec("badge_pos_15d", "Day 15", 15, true, R.drawable.badge_pos_15d),
-        BadgeSpec("badge_pos_20d", "Day 20", 20, true, R.drawable.badge_pos_20d),
-        BadgeSpec("badge_pos_30d", "Day 30", 30, true, R.drawable.badge_pos_30d),
-        BadgeSpec("badge_pos_45d", "Day 45", 45, true, R.drawable.badge_pos_45d),
-        BadgeSpec("badge_pos_60d", "Day 60", 60, true, R.drawable.badge_pos_60d),
-        BadgeSpec("badge_pos_75d", "Day 75", 75, true, R.drawable.badge_pos_75d),
-        BadgeSpec("badge_pos_90d", "Day 90", 90, true, R.drawable.badge_pos_90d),
+
+    val positiveMilestones: List<DetoxBadgeInfo> = listOf(
+        DetoxBadgeInfo("pos_01d", "1 Day Clean", "badge_pos_01d", true, 1),
+        DetoxBadgeInfo("pos_03d", "3 Days Clean", "badge_pos_03d", true, 3),
+        DetoxBadgeInfo("pos_05d", "5 Days Clean", "badge_pos_05d", true, 5),
+        DetoxBadgeInfo("pos_07d", "7 Days Clean", "badge_pos_07d", true, 7),
+        DetoxBadgeInfo("pos_10d", "10 Days Clean", "badge_pos_10d", true, 10),
+        DetoxBadgeInfo("pos_12d", "12 Days Clean", "badge_pos_12d", true, 12),
+        DetoxBadgeInfo("pos_15d", "15 Days Clean", "badge_pos_15d", true, 15),
+        DetoxBadgeInfo("pos_20d", "20 Days Clean", "badge_pos_20d", true, 20),
+        DetoxBadgeInfo("pos_30d", "30 Days Clean", "badge_pos_30d", true, 30),
+        DetoxBadgeInfo("pos_45d", "45 Days Clean", "badge_pos_45d", true, 45),
+        DetoxBadgeInfo("pos_60d", "60 Days Clean", "badge_pos_60d", true, 60),
+        DetoxBadgeInfo("pos_75d", "75 Days Clean", "badge_pos_75d", true, 75),
+        DetoxBadgeInfo("pos_90d", "90 Days Clean", "badge_pos_90d", true, 90)
     )
 
-    val BADGE_NEG_SKIP = BadgeSpec("badge_neg_skip", "Skipped Day", null, false, R.drawable.badge_neg_skip)
-    val BADGE_NEG_SLIP = BadgeSpec("badge_neg_slip", "Slip", null, false, R.drawable.badge_neg_slip)
-    val BADGE_NEG_BREACH = BadgeSpec("badge_neg_breach", "Leverage Breach", null, false, R.drawable.badge_neg_breach)
-
-    fun negativeBadgeFor(eventType: DetoxEventType): BadgeSpec? = when (eventType) {
-        DetoxEventType.SKIP -> BADGE_NEG_SKIP
-        DetoxEventType.SLIP -> BADGE_NEG_SLIP
-        DetoxEventType.LEVERAGE_BREACH -> BADGE_NEG_BREACH
-        else -> null
-    }
+    val negativeSkip = DetoxBadgeInfo("neg_skip", "Skip a Day", "badge_neg_skip", false)
+    val negativeSlip = DetoxBadgeInfo("neg_slip", "Slip", "badge_neg_slip", false)
+    val negativeBreach = DetoxBadgeInfo("neg_breach", "Leverage Breach", "badge_neg_breach", false)
 
     fun isLeverageDay(habit: DetoxHabitEntity, date: LocalDate): Boolean {
-        val dateStr = LogicalDayEngine.formatDate(date)
-        val explicitDates = habit.leverageDatesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        if (explicitDates.contains(dateStr)) return true
-        val dowIso = date.dayOfWeek.value // 1=Mon..7=Sun
-        val weekdays = habit.leverageWeekdaysCsv.split(",").mapNotNull { it.trim().toIntOrNull() }
-        return weekdays.contains(dowIso)
+        val weekday = date.dayOfWeek.value.toString()
+        val weekdays = habit.leverageWeekdaysCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (weekday in weekdays) return true
+        val dates = habit.leverageDatesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return date.toString() in dates
     }
 
-    fun calculateStats(
+    fun computeUiModel(
         habit: DetoxHabitEntity,
-        logs: List<DetoxLogEntity>,
-        now: LocalDateTime = LocalDateTime.now()
-    ): DetoxStats {
-        val nowInstant = now.atZone(ZoneId.systemDefault()).toInstant()
-        val resetEvents = logs.filter {
-            val type = DetoxEventType.fromString(it.eventType)
-            type == DetoxEventType.SKIP || type == DetoxEventType.SLIP || type == DetoxEventType.LEVERAGE_BREACH
-        }.sortedByDescending { it.timestampEpochMs }
+        allLogs: List<DetoxLogEntity>,
+        activeLogicalDate: LocalDate = LogicalDayEngine.currentLogicalDate(),
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): DetoxHabitUiModel {
+        val habitLogs = allLogs.filter { it.habitId == habit.id }.sortedByDescending { it.timestampEpochMs }
+        val anchorEpoch = habit.streakAnchorEpochMs.coerceAtMost(nowEpochMs)
+        val anchorLogicalDate = Instant.ofEpochMilli(anchorEpoch)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDateTime()
+            .let { LogicalDayEngine.currentLogicalDate(it) }
 
-        val effectiveAnchorMs = maxOf(
-            habit.streakAnchorEpochMs,
-            resetEvents.firstOrNull()?.timestampEpochMs ?: 0L
-        )
-        val elapsedHoursTotal = if (effectiveAnchorMs <= 0L) 0L else {
-            val anchorInstant = Instant.ofEpochMilli(effectiveAnchorMs)
-            Duration.between(anchorInstant, nowInstant).toHours().coerceAtLeast(0L)
-        }
-        val streakDays = (elapsedHoursTotal / 24L).toInt()
-        val extraHours = (elapsedHoursTotal % 24L).toInt()
+        val elapsedHours = ((nowEpochMs - anchorEpoch).coerceAtLeast(0L)) / (1000L * 60L * 60L)
+        val logicalDays = ChronoUnit.DAYS.between(anchorLogicalDate, activeLogicalDate).coerceAtLeast(0L)
+        val cleanDays = maxOf(logicalDays, elapsedHours / 24L)
+        val cleanHoursRemainder = elapsedHours % 24L
 
-        val cleanDates = logs
-            .filter {
-                val t = DetoxEventType.fromString(it.eventType)
-                t == DetoxEventType.CLEAN || t == DetoxEventType.LEVERAGE_OK
+        val earnedPositive = positiveMilestones.filter { (it.milestoneDays ?: Int.MAX_VALUE) <= cleanDays }
+
+        // Negative badges earned since or including resets
+        val negBadges = habitLogs.mapNotNull { log ->
+            when (log.eventType) {
+                "SKIP" -> negativeSkip
+                "SLIP" -> negativeSlip
+                "LEVERAGE_BREACH" -> negativeBreach
+                else -> null
             }
-            .map { it.logicalDate }
-            .toSet()
+        }.distinctBy { it.key }
 
-        val skipCount = logs.count { DetoxEventType.fromString(it.eventType) == DetoxEventType.SKIP }
-        val slipCount = logs.count { DetoxEventType.fromString(it.eventType) == DetoxEventType.SLIP }
-        val breachCount = logs.count { DetoxEventType.fromString(it.eventType) == DetoxEventType.LEVERAGE_BREACH }
-
-        // Active positive badges reset completely whenever streak resets (e.g., leverage breach/skip/slip)
-        val unlocked = POSITIVE_MILESTONES.filter { (it.milestoneDays ?: Int.MAX_VALUE) <= streakDays }
-        val nextMilestone = POSITIVE_MILESTONES.firstOrNull { (it.milestoneDays ?: 0) > streakDays }?.milestoneDays
-
-        val negEvents = resetEvents.mapNotNull { log ->
-            val spec = negativeBadgeFor(DetoxEventType.fromString(log.eventType))
-            if (spec != null) log to spec else null
-        }
-
-        return DetoxStats(
-            streakDays = streakDays,
-            streakExtraHours = extraHours,
-            totalCleanDays = maxOf(cleanDates.size, streakDays),
-            skipCount = skipCount,
-            slipCount = slipCount,
-            breachCount = breachCount,
-            unlockedPositiveBadges = unlocked,
-            nextMilestoneDays = nextMilestone,
-            negativeBadgeEvents = negEvents
+        return DetoxHabitUiModel(
+            entity = habit,
+            logs = habitLogs,
+            cleanDays = cleanDays,
+            cleanHoursRemainder = cleanHoursRemainder,
+            totalClean = habitLogs.count { it.eventType == "CLEAN" || it.eventType == "LEVERAGE_OK" },
+            totalSkips = habitLogs.count { it.eventType == "SKIP" },
+            totalSlips = habitLogs.count { it.eventType == "SLIP" },
+            totalBreaches = habitLogs.count { it.eventType == "LEVERAGE_BREACH" },
+            earnedPositiveBadges = earnedPositive,
+            negativeBadges = negBadges,
+            isLeverageDayToday = isLeverageDay(habit, activeLogicalDate)
         )
     }
 }

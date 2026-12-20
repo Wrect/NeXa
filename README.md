@@ -1,12 +1,12 @@
-# Nexa — Native Offline-First Android App
+# Nexa — Native Offline-First Android App (v1.2.0)
 
-A fully native Kotlin + Jetpack Compose + Room SQLite Android schedule checker, standalone personal notes app, horizon goal planner, and detox/leverage tracker built via GitHub Actions with **zero `INTERNET` permission**.
+100% native **Kotlin + Jetpack Compose + Room SQLite** offline-first productivity suite with zero `INTERNET` permission, hardware-backed Android Keystore note encryption, `08:00 AM` logical day engine, Personal & Official workspaces, standalone Personal Notes, horizon Goals, Detox & Leverage tracker, and `12:00 AM` unchecked reminders.
 
 ## Build Installable APK via GitHub Actions (No Android Studio Needed)
-1. Create a new GitHub repository (public or private) and upload all files from this folder (including `.github/workflows/build-apk.yml`).
-2. Open the **Actions** tab → select **Build Nexa Android APK** (triggers automatically on push to `main`/`master`, or tap **Run workflow**).
-3. Wait ~2–4 minutes for the green checkmark, open the completed workflow run, and download **`Nexa-Android-Debug-APK`** from **Artifacts**.
-4. Unzip and install `app-debug.apk` on your Android device.
+1. Upload the contents of this repository to a GitHub repository (including `.github/workflows/build-apk.yml`).
+2. Open the **Actions** tab → **Build Nexa Android APK** (auto-runs on push to `main`/`master` or via **Run workflow**).
+3. Download **`Nexa-Android-Debug-APK`** (or **`Nexa-Android-Release-APK`** if signing secrets are configured) from the workflow **Artifacts**.
 
-## Nano Banana Detox Badges
-See `docs/README_BADGES.md` for the exact filenames and Nano Banana flat-matte prompt directive to replace the 16 bundled placeholder vector badges with your custom `.webp`/`.png` emblems.
+## Documentation
+- [Badge Asset Guide](docs/README_BADGES.md)
+- [Security & Release Signing](docs/SECURITY_RELEASE.md)

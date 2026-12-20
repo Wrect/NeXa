@@ -1,6 +1,7 @@
 package com.nexa.app.data.db
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -15,9 +16,10 @@ data class CategoryEntity(
 @Entity(
     tableName = "tasks",
     indices = [
-        Index(value = ["workspace"]),
-        Index(value = ["scheduledDate"]),
-        Index(value = ["taskType"])
+        Index("workspace"),
+        Index("scheduledDate"),
+        Index("categoryId"),
+        Index("taskType")
     ]
 )
 data class TaskEntity(
@@ -29,71 +31,103 @@ data class TaskEntity(
     val urgency: String, // LOW | MEDIUM | HIGH | CRITICAL
     val customFillHex: String? = null,
     val isPinned: Boolean = false,
-    val scheduledDate: String? = null, // YYYY-MM-DD (null for UNSCHEDULED)
-    val startDate: String? = null,     // YYYY-MM-DD (MULTI_DAY or recurrence anchor)
-    val endDate: String? = null,       // YYYY-MM-DD (MULTI_DAY end)
+    val scheduledDate: String? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
     val timeWindow: String = "Anytime", // Anytime | Morning | Afternoon | Evening
-    val startTime: String? = null,     // HH:mm (optional Official / timed)
+    val startTime: String? = null,
     val endTime: String? = null,
     val deadlineTime: String? = null,
-    val recurrenceCycleDays: Int = 0,  // 1=Daily, 2..6=Frequent, 0=none
-    val isCompleted: Boolean = false,  // Single shared checkbox for MULTI_DAY, NORMAL, OFFICIAL, UNSCHEDULED
+    val recurrenceCycleDays: Int? = null,
+    val isCompleted: Boolean = false,
     val isRolledOver: Boolean = false,
     val originalDate: String? = null,
     val delayReason: String? = null,
     val delayCount: Int = 0,
     val sortOrder: Int = 0,
-    val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
     val deletedFromDate: String? = null
 )
 
 @Entity(
     tableName = "subtasks",
-    indices = [Index(value = ["taskId"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["taskId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("taskId")]
 )
 data class SubtaskEntity(
     @PrimaryKey val id: String,
     val taskId: String,
     val title: String,
-    val sortOrder: Int = 0,
+    val sortOrder: Int,
     val isCompleted: Boolean = false
 )
 
 @Entity(
     tableName = "task_completions",
-    primaryKeys = ["taskId", "date"]
+    primaryKeys = ["taskId", "date"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["taskId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
 )
 data class TaskCompletionEntity(
     val taskId: String,
-    val date: String, // YYYY-MM-DD
+    val date: String,
     val isCompleted: Boolean = false,
-    val subtaskStatesJson: String = "{}",
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val subtaskStatesJson: String? = null,
+    val updatedAtEpochMs: Long
 )
 
 @Entity(
     tableName = "task_day_notes",
-    primaryKeys = ["taskId", "date"]
+    primaryKeys = ["taskId", "date"],
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["taskId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
 )
 data class TaskDayNoteEntity(
     val taskId: String,
-    val date: String, // YYYY-MM-DD (stored strictly for that day only)
-    val content: String,
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val date: String,
+    val content: String, // Keystore-encrypted
+    val updatedAtEpochMs: Long
 )
 
 @Entity(
     tableName = "task_history",
-    indices = [Index(value = ["taskId"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = TaskEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["taskId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("taskId"), Index("timestampEpochMs")]
 )
 data class TaskHistoryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val taskId: String,
-    val timestampEpochMs: Long = System.currentTimeMillis(),
+    val timestampEpochMs: Long,
     val fieldChanged: String,
-    val oldValue: String,
-    val newValue: String
+    val oldValue: String?,
+    val newValue: String?
 )
 
 @Entity(
@@ -101,49 +135,60 @@ data class TaskHistoryEntity(
     primaryKeys = ["date", "workspace"]
 )
 data class DailyNoteEntity(
-    val date: String, // YYYY-MM-DD
+    val date: String,
     val workspace: String, // PERSONAL | OFFICIAL
-    val content: String,
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val content: String, // Keystore-encrypted
+    val updatedAtEpochMs: Long
 )
 
 @Entity(
     tableName = "personal_notes",
-    indices = [Index(value = ["pinnedCalendarDate"])]
+    indices = [Index("isPinned"), Index("pinnedCalendarDate"), Index("updatedAtEpochMs")]
 )
 data class PersonalNoteEntity(
     @PrimaryKey val id: String,
     val title: String = "",
-    val body: String = "",
+    val body: String = "", // Keystore-encrypted
     val checklistJson: String = "[]",
     val labelsCsv: String = "",
     val isPinned: Boolean = false,
     val pinnedCalendarDate: String? = null,
     val pinColorHex: String? = null,
-    val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long
 )
 
-@Entity(tableName = "goals")
+@Entity(
+    tableName = "goals",
+    indices = [Index("tier"), Index("targetDate")]
+)
 data class GoalEntity(
     @PrimaryKey val id: String,
     val title: String,
     val notes: String = "",
     val categoryId: String = "cat_general",
-    val tier: String = "LONG_TERM", // SHORT_TERM | MID_TERM | LONG_TERM
-    val targetDate: String, // YYYY-MM-DD
+    val tier: String, // SHORT_TERM | MID_TERM | LONG_TERM
+    val targetDate: String,
     val originalTargetDate: String,
     val isCompleted: Boolean = false,
     val isRolledOver: Boolean = false,
     val delayReason: String? = null,
     val delayCount: Int = 0,
-    val createdAtEpochMs: Long = System.currentTimeMillis(),
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long
 )
 
 @Entity(
     tableName = "goal_milestones",
-    indices = [Index(value = ["goalId"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = GoalEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["goalId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("goalId")]
 )
 data class GoalMilestoneEntity(
     @PrimaryKey val id: String,
@@ -159,34 +204,42 @@ data class GoalMilestoneEntity(
 data class DetoxHabitEntity(
     @PrimaryKey val id: String,
     val name: String,
-    val regularRule: String = "Abstinence on regular days",
+    val regularRule: String = "",
     val leverageRuleText: String = "",
-    val leverageTimeLimitMinutes: Int? = null, // Optional & removable
-    val leverageWeekdaysCsv: String = "", // ISO 1..7 comma-separated
-    val leverageDatesCsv: String = "",    // YYYY-MM-DD comma-separated
+    val leverageTimeLimitMinutes: Int? = null,
+    val leverageWeekdaysCsv: String = "",
+    val leverageDatesCsv: String = "",
     val replacementAction: String = "",
-    val streakAnchorEpochMs: Long = System.currentTimeMillis(),
-    val createdAtEpochMs: Long = System.currentTimeMillis()
+    val streakAnchorEpochMs: Long,
+    val createdAtEpochMs: Long
 )
 
 @Entity(
     tableName = "detox_logs",
-    indices = [Index(value = ["habitId"]), Index(value = ["logicalDate"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = DetoxHabitEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["habitId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("habitId"), Index("logicalDate")]
 )
 data class DetoxLogEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val habitId: String,
     val logicalDate: String,
     val eventType: String, // CLEAN | LEVERAGE_OK | SKIP | SLIP | LEVERAGE_BREACH
     val note: String = "",
     val minutesUsed: Int? = null,
     val badgeAwarded: String? = null,
-    val timestampEpochMs: Long = System.currentTimeMillis()
+    val timestampEpochMs: Long
 )
 
 @Entity(
     tableName = "daily_anchors",
-    indices = [Index(value = ["logicalDate"])]
+    indices = [Index("logicalDate")]
 )
 data class DailyAnchorEntity(
     @PrimaryKey val id: String,
@@ -199,7 +252,7 @@ data class DailyAnchorEntity(
 @Entity(tableName = "legacy_metadata")
 data class LegacyMetadataEntity(
     @PrimaryKey val id: String = "singleton",
-    val sourceSchemaVersion: String = "3.0.0-native",
-    val rawUnknownFieldsJson: String = "{}",
-    val importedAtEpochMs: Long = System.currentTimeMillis()
+    val sourceSchemaVersion: String,
+    val rawUnknownFieldsJson: String,
+    val importedAtEpochMs: Long
 )
