@@ -67,8 +67,20 @@ jobs:
           NEXA_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           KEYSTORE_PATH="$RUNNER_TEMP/nexa_release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+          export KEYSTORE_PATH
+          python3 -c '
+          import base64, os, re
+          raw = os.environ["KEYSTORE_BASE64"]
+          raw = re.sub(r"-----BEGIN [^-]+-----|-----END [^-]+-----", "", raw)
+          raw = re.sub(r"\s+", "", raw).replace("-", "+").replace("_", "/")
+          raw += "=" * (-len(raw) % 4)
+          with open(os.environ["KEYSTORE_PATH"], "wb") as f:
+              f.write(base64.b64decode(raw, validate=False))
+          '
           export NEXA_KEYSTORE_PATH="$KEYSTORE_PATH"
+          export NEXA_KEYSTORE_PASSWORD="$(printf '%s' "$NEXA_KEYSTORE_PASSWORD" | tr -d '\r\n')"
+          export NEXA_KEY_ALIAS="$(printf '%s' "$NEXA_KEY_ALIAS" | tr -d '\r\n')"
+          export NEXA_KEY_PASSWORD="$(printf '%s' "$NEXA_KEY_PASSWORD" | tr -d '\r\n')"
           gradle assembleRelease --no-daemon --stacktrace
 
       - name: Cleanup Temporary Keystore
