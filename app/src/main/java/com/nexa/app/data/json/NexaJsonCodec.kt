@@ -313,15 +313,37 @@ object NexaJsonCodec {
     private fun parseLegacy(root: JsonObject, schemaVersion: String): ImportedBundle {
         val now = System.currentTimeMillis()
         val categories = mutableListOf<CategoryEntity>()
+        val categoryNameToId = mutableMapOf<String, String>()
         val tasks = mutableListOf<TaskEntity>()
         val subtasks = mutableListOf<SubtaskEntity>()
         val completions = mutableListOf<TaskCompletionEntity>()
         val taskDayNotes = mutableListOf<TaskDayNoteEntity>()
+        val taskHistory = mutableListOf<TaskHistoryEntity>()
         val dailyNotes = mutableListOf<DailyNoteEntity>()
         val personalNotes = mutableListOf<PersonalNoteEntity>()
         val goals = mutableListOf<GoalEntity>()
+        val goalMilestones = mutableListOf<GoalMilestoneEntity>()
         val detoxHabits = mutableListOf<DetoxHabitEntity>()
+        val detoxLogs = mutableListOf<DetoxLogEntity>()
         val dailyAnchors = mutableListOf<DailyAnchorEntity>()
+
+        fun ensureCategoryId(nameOrId: String?): String {
+            val raw = nameOrId?.trim().orEmpty()
+            if (raw.isEmpty()) return "cat_general"
+            if (raw == "cat_general" || raw == "cat_unscheduled") return raw
+            categoryNameToId[raw]?.let { return it }
+            categories.firstOrNull { it.id == raw || it.name.equals(raw, ignoreCase = true) }?.let {
+                categoryNameToId[raw] = it.id
+                return it.id
+            }
+            val palette = listOf("#10B981", "#8B5CF6", "#EA580C", "#2563EB", "#0D9488", "#E11D48", "#CA8A04")
+            val slug = raw.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "custom" }
+            val newId = "cat_$slug"
+            val color = palette[categories.size % palette.size]
+            categories += CategoryEntity(newId, raw, color, isSystem = false)
+            categoryNameToId[raw] = newId
+            return newId
+        }
 
         // Categories
         root["categories"]?.asArrayOrNull()?.forEach { el ->
@@ -330,16 +352,96 @@ object NexaJsonCodec {
             val name = obj.str("name") ?: return@forEach
             val color = obj.str("colorHex") ?: obj.str("color") ?: "#4C8BF5"
             categories += CategoryEntity(id, name, color, isSystem = id == "cat_general" || id == "cat_unscheduled")
+            categoryNameToId[name] = id
         }
 
-        // Legacy 2.0/3.0 flat tasks + 4.x taskTemplates + oneOffTasks
-        val allLegacyTaskObjects = buildList {
+        // Build 4.1.1 completion lookup (date -> taskId -> checked)
+        val nestedCheckedMap = mutableMapOf<Pair<String, String>, Boolean>()
+        root["completions"]?.asObjectOrNull()?.forEach { (key, value) ->
+            if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
+                value.forEach { (taskId, entryEl) ->
+                    val entryObj = entryEl.asObjectOrNull()
+                    val checked = entryObj?.bool("checked") ?: entryObj?.bool("isCompleted") ?: false
+                    nestedCheckedMap[taskId to key] = checked
+                }
+            }
+        }
+
+        // 4.x taskTemplates (with versions array)
+        root["taskTemplates"]?.asArrayOrNull()?.forEachIndexed { idx, el ->
+            val tpl = el.asObjectOrNull() ?: return@forEachIndexed
+            val id = tpl.str("id") ?: "tpl_${UUID.randomUUID()}"
+            val versions = tpl["versions"]?.asArrayOrNull()?.mapNotNull { it.asObjectOrNull() }.orEmpty()
+            val firstVer = versions.firstOrNull()
+            val latestVer = versions.lastOrNull() ?: tpl
+
+            val title = latestVer.str("title") ?: latestVer.str("text") ?: "Untitled Task"
+            val rawWorkspace = (tpl.str("workspace") ?: latestVer.str("workspace") ?: "").uppercase()
+            val workspace = if (rawWorkspace == "OFFICIAL") "OFFICIAL" else "PERSONAL"
+            val freqType = (latestVer.str("freqType") ?: latestVer.str("taskType") ?: "daily").lowercase()
+            val mappedType = when {
+                freqType == "daily" -> "DAILY"
+                freqType.startsWith("frequent") || freqType == "recurring" -> "FREQUENT"
+                workspace == "OFFICIAL" -> "OFFICIAL"
+                else -> "DAILY"
+            }
+            val cycleDays = if (freqType == "frequent_weekdays") {
+                7
+            } else {
+                latestVer.int("cycleDays") ?: latestVer.int("recurrenceCycleDays") ?: 1
+            }
+            val scheduledDate = latestVer.str("effectiveFrom") ?: firstVer?.str("effectiveFrom") ?: LocalDate.now().toString()
+            val originalDate = firstVer?.str("effectiveFrom") ?: scheduledDate
+            val domain = latestVer.str("domain") ?: latestVer.str("categoryId")
+            val categoryId = ensureCategoryId(domain)
+
+            tasks += TaskEntity(
+                id = id,
+                workspace = workspace,
+                title = title,
+                taskType = mappedType,
+                categoryId = categoryId,
+                urgency = (latestVer.str("urgency") ?: "MEDIUM").uppercase(),
+                customFillHex = latestVer.str("customFillHex"),
+                isPinned = tpl.bool("isPinned") ?: false,
+                scheduledDate = scheduledDate,
+                startDate = null,
+                endDate = null,
+                timeWindow = latestVer.str("timeWindow") ?: "Anytime",
+                startTime = latestVer.str("startTime")?.ifBlank { null },
+                endTime = latestVer.str("endTime")?.ifBlank { null },
+                deadlineTime = (latestVer.str("deadlineTime") ?: latestVer.str("deadline"))?.ifBlank { null },
+                recurrenceCycleDays = if (mappedType == "FREQUENT") cycleDays else null,
+                isCompleted = false,
+                isRolledOver = false,
+                originalDate = originalDate,
+                delayReason = null,
+                delayCount = 0,
+                sortOrder = tpl.int("order") ?: tpl.int("sortOrder") ?: idx,
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+                deletedFromDate = tpl.str("deletedFrom") ?: tpl.str("deletedFromDate")
+            )
+
+            latestVer["subtasks"]?.asArrayOrNull()?.forEachIndexed { sIdx, subEl ->
+                val subObj = subEl.asObjectOrNull() ?: return@forEachIndexed
+                subtasks += SubtaskEntity(
+                    id = subObj.str("id") ?: "sub_${UUID.randomUUID()}",
+                    taskId = id,
+                    title = subObj.str("title") ?: subObj.str("text") ?: "Subtask",
+                    sortOrder = subObj.int("sortOrder") ?: sIdx,
+                    isCompleted = subObj.bool("isCompleted") ?: subObj.bool("completed") ?: false
+                )
+            }
+        }
+
+        // Legacy 2.0/3.0 flat tasks + 4.x oneOffTasks
+        val flatAndOneOff = buildList {
             root["tasks"]?.asArrayOrNull()?.forEach { it.asObjectOrNull()?.let(::add) }
-            root["taskTemplates"]?.asArrayOrNull()?.forEach { it.asObjectOrNull()?.let(::add) }
             root["oneOffTasks"]?.asArrayOrNull()?.forEach { it.asObjectOrNull()?.let(::add) }
         }
 
-        allLegacyTaskObjects.forEachIndexed { idx, obj ->
+        flatAndOneOff.forEachIndexed { idx, obj ->
             val id = obj.str("id") ?: "task_${UUID.randomUUID()}"
             val title = obj.str("title") ?: obj.str("text") ?: "Untitled Task"
             val rawType = (obj.str("taskType") ?: obj.str("type") ?: "NORMAL").uppercase()
@@ -358,9 +460,31 @@ object NexaJsonCodec {
                 else -> if (workspace == "OFFICIAL") "OFFICIAL" else "NORMAL"
             }
             val scheduledDate = obj.str("scheduledDate") ?: obj.str("date")
-            val categoryId = obj.str("categoryId") ?: if (mappedType == "UNSCHEDULED") "cat_unscheduled" else "cat_general"
+            val categoryId = if (mappedType == "UNSCHEDULED") {
+                "cat_unscheduled"
+            } else {
+                ensureCategoryId(obj.str("categoryId") ?: obj.str("domain"))
+            }
             val urgency = (obj.str("urgency") ?: "MEDIUM").uppercase()
             val cycleDays = obj.int("recurrenceCycleDays") ?: obj.int("cycleDays") ?: obj.int("intervalDays")
+
+            val delays = obj["delayHistory"]?.asArrayOrNull()?.mapNotNull { it.asObjectOrNull() }.orEmpty()
+            val delayCount = obj.int("delayCount") ?: delays.size
+            val delayReason = obj.str("delayReason") ?: delays.lastOrNull()?.str("reason")
+            val originalDate = obj.str("originalDate") ?: delays.firstOrNull()?.str("fromDate") ?: scheduledDate
+            val completedFromNested = scheduledDate?.let { nestedCheckedMap[id to it] }
+            val isDone = obj.bool("isCompleted") ?: obj.bool("completed") ?: completedFromNested ?: false
+
+            delays.forEach { dh ->
+                taskHistory += TaskHistoryEntity(
+                    id = 0,
+                    taskId = id,
+                    timestampEpochMs = now,
+                    fieldChanged = "delayed (${dh.str("reason").orEmpty()})",
+                    oldValue = dh.str("fromDate"),
+                    newValue = dh.str("toDate")
+                )
+            }
 
             tasks += TaskEntity(
                 id = id,
@@ -375,16 +499,16 @@ object NexaJsonCodec {
                 startDate = obj.str("startDate") ?: scheduledDate,
                 endDate = obj.str("endDate"),
                 timeWindow = obj.str("timeWindow") ?: "Anytime",
-                startTime = obj.str("startTime"),
-                endTime = obj.str("endTime"),
-                deadlineTime = obj.str("deadlineTime") ?: obj.str("dueTime"),
+                startTime = obj.str("startTime")?.ifBlank { null },
+                endTime = obj.str("endTime")?.ifBlank { null },
+                deadlineTime = (obj.str("deadlineTime") ?: obj.str("dueTime") ?: obj.str("deadline"))?.ifBlank { null },
                 recurrenceCycleDays = cycleDays,
-                isCompleted = obj.bool("isCompleted") ?: obj.bool("completed") ?: false,
+                isCompleted = isDone,
                 isRolledOver = obj.bool("isRolledOver") ?: false,
-                originalDate = obj.str("originalDate") ?: scheduledDate,
-                delayReason = obj.str("delayReason"),
-                delayCount = obj.int("delayCount") ?: 0,
-                sortOrder = obj.int("sortOrder") ?: idx,
+                originalDate = originalDate,
+                delayReason = delayReason,
+                delayCount = delayCount,
+                sortOrder = obj.int("sortOrder") ?: obj.int("order") ?: idx,
                 createdAtEpochMs = obj.long("createdAtEpochMs") ?: now,
                 updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: now,
                 deletedFromDate = obj.str("deletedFromDate")
@@ -402,48 +526,55 @@ object NexaJsonCodec {
             }
         }
 
-        // Completions (2.0/3.0 boolean map or 4.x object map)
+        val validTaskIds = tasks.map { it.id }.toSet()
+
+        // Completions: supports both 2.0/3.0 ("taskId::date": bool|obj) and 4.1.1 ("YYYY-MM-DD": { "taskId": { "checked": bool, "subtasks": {} } })
         root["completions"]?.asObjectOrNull()?.forEach { (key, value) ->
-            val parts = key.split("::", "|")
-            if (parts.size >= 2) {
-                val taskId = parts[0]
-                val date = parts[1]
-                when (value) {
-                    is JsonPrimitive -> {
-                        completions += TaskCompletionEntity(
-                            taskId = taskId,
-                            date = date,
-                            isCompleted = value.booleanOrNull ?: false,
-                            subtaskStatesJson = null,
-                            updatedAtEpochMs = now
-                        )
+            if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
+                value.forEach { (taskId, entryEl) ->
+                    if (taskId in validTaskIds) {
+                        val obj = entryEl.asObjectOrNull()
+                        val done = obj?.bool("checked") ?: obj?.bool("isCompleted") ?: false
+                        val subsJson = obj?.get("subtasks")?.toString()
+                        completions += TaskCompletionEntity(taskId, key, done, subsJson, now)
                     }
-                    is JsonObject -> {
-                        completions += TaskCompletionEntity(
-                            taskId = taskId,
-                            date = date,
-                            isCompleted = value.bool("completed") ?: value.bool("isCompleted") ?: false,
-                            subtaskStatesJson = value["subtasks"]?.toString(),
-                            updatedAtEpochMs = now
+                }
+            } else {
+                val parts = key.split("::", "|")
+                if (parts.size >= 2 && parts[0] in validTaskIds) {
+                    val taskId = parts[0]
+                    val date = parts[1]
+                    when (value) {
+                        is JsonPrimitive -> completions += TaskCompletionEntity(
+                            taskId, date, value.booleanOrNull ?: false, null, now
                         )
+                        is JsonObject -> completions += TaskCompletionEntity(
+                            taskId, date,
+                            value.bool("checked") ?: value.bool("completed") ?: value.bool("isCompleted") ?: false,
+                            value["subtasks"]?.toString(), now
+                        )
+                        else -> Unit
                     }
-                    else -> Unit
                 }
             }
         }
 
-        // Task Notes
+        // Task Notes: supports both "taskId::date": text and 4.1.1 "YYYY-MM-DD": { "taskId": text }
         root["taskNotes"]?.asObjectOrNull()?.forEach { (key, value) ->
-            val parts = key.split("::", "|")
-            if (parts.size >= 2) {
-                val text = value.asPrimitiveContent() ?: ""
-                if (text.isNotBlank()) {
-                    taskDayNotes += TaskDayNoteEntity(
-                        taskId = parts[0],
-                        date = parts[1],
-                        content = LocalKeystoreCrypto.encrypt(text),
-                        updatedAtEpochMs = now
-                    )
+            if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
+                value.forEach { (taskId, textEl) ->
+                    val text = textEl.asPrimitiveContent()?.trim().orEmpty()
+                    if (taskId in validTaskIds && text.isNotEmpty()) {
+                        taskDayNotes += TaskDayNoteEntity(taskId, key, LocalKeystoreCrypto.encrypt(text), now)
+                    }
+                }
+            } else {
+                val parts = key.split("::", "|")
+                if (parts.size >= 2 && parts[0] in validTaskIds) {
+                    val text = value.asPrimitiveContent()?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        taskDayNotes += TaskDayNoteEntity(parts[0], parts[1], LocalKeystoreCrypto.encrypt(text), now)
+                    }
                 }
             }
         }
@@ -477,7 +608,7 @@ object NexaJsonCodec {
                 title = obj.str("title") ?: "",
                 body = LocalKeystoreCrypto.encrypt(body),
                 checklistJson = obj["checklist"]?.toString() ?: "[]",
-                labelsCsv = obj.str("labelsCsv") ?: obj.str("labels") ?: "",
+                labelsCsv = obj.str("labelsCsv") ?: obj.str("labels") ?: obj.str("tag") ?: "",
                 isPinned = obj.bool("isPinned") ?: obj.bool("pinned") ?: false,
                 pinnedCalendarDate = obj.str("pinnedCalendarDate"),
                 pinColorHex = obj.str("pinColorHex"),
@@ -486,9 +617,10 @@ object NexaJsonCodec {
             )
         }
 
-        // Goals
+        // Goals & Milestones
         root["goals"]?.asArrayOrNull()?.forEach { el ->
             val obj = el.asObjectOrNull() ?: return@forEach
+            val goalId = obj.str("id") ?: "goal_${UUID.randomUUID()}"
             val targetDate = obj.str("targetDate") ?: LocalDate.now().plusDays(14).toString()
             val days = runCatching { ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(targetDate)).toInt() }.getOrDefault(14)
             val tier = obj.str("tier") ?: when {
@@ -496,50 +628,132 @@ object NexaJsonCodec {
                 days <= 30 -> "MID_TERM"
                 else -> "LONG_TERM"
             }
+            val delays = obj["delayHistory"]?.asArrayOrNull()?.mapNotNull { it.asObjectOrNull() }.orEmpty()
+            val catId = ensureCategoryId(obj.str("categoryId") ?: obj.str("category"))
             goals += GoalEntity(
-                id = obj.str("id") ?: "goal_${UUID.randomUUID()}",
+                id = goalId,
                 title = obj.str("title") ?: "Untitled Goal",
                 notes = obj.str("notes") ?: "",
-                categoryId = obj.str("categoryId") ?: "cat_general",
+                categoryId = catId,
                 tier = tier,
                 targetDate = targetDate,
-                originalTargetDate = obj.str("originalTargetDate") ?: targetDate,
+                originalTargetDate = obj.str("originalTargetDate") ?: delays.firstOrNull()?.str("fromDate") ?: targetDate,
                 isCompleted = obj.bool("isCompleted") ?: obj.bool("completed") ?: false,
                 isRolledOver = obj.bool("isRolledOver") ?: false,
-                delayReason = obj.str("delayReason"),
-                delayCount = obj.int("delayCount") ?: 0,
+                delayReason = obj.str("delayReason") ?: delays.lastOrNull()?.str("reason"),
+                delayCount = obj.int("delayCount") ?: delays.size,
                 createdAtEpochMs = obj.long("createdAtEpochMs") ?: now,
                 updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: now
             )
+            obj["milestones"]?.asArrayOrNull()?.forEachIndexed { mIdx, msEl ->
+                val msObj = msEl.asObjectOrNull() ?: return@forEachIndexed
+                goalMilestones += GoalMilestoneEntity(
+                    id = msObj.str("id") ?: "ms_${UUID.randomUUID()}",
+                    goalId = goalId,
+                    title = msObj.str("title") ?: "Milestone",
+                    targetDate = msObj.str("targetDate") ?: msObj.str("date") ?: targetDate,
+                    isCompleted = msObj.bool("isCompleted") ?: msObj.bool("completed") ?: false,
+                    sortOrder = msObj.int("sortOrder") ?: mIdx,
+                    delayReason = msObj.str("delayReason")
+                )
+            }
         }
 
-        // Addictions -> Detox Habits
+        // Addictions -> Detox Habits & Logs
         root["addictions"]?.asArrayOrNull()?.forEach { el ->
             val obj = el.asObjectOrNull() ?: return@forEach
+            val habitId = obj.str("id") ?: "detox_${UUID.randomUUID()}"
+            val weekdaysCsv = obj.str("leverageWeekdaysCsv") ?: obj["leverageWeekdays"]?.asArrayOrNull()
+                ?.mapNotNull { it.asPrimitiveContent()?.toIntOrNull() }
+                ?.joinToString(",") { wd -> if (wd == 0) "7" else wd.toString() }
+                .orEmpty()
+            val datesCsv = obj.str("leverageDatesCsv") ?: obj["leverageDates"]?.asArrayOrNull()
+                ?.mapNotNull { it.asPrimitiveContent() }
+                ?.joinToString(",")
+                .orEmpty()
+
+            var latestResetDate: String? = null
+            obj["logs"]?.asObjectOrNull()?.entries?.sortedBy { it.key }?.forEach { (dateKey, logEl) ->
+                val logObj = logEl.asObjectOrNull() ?: return@forEach
+                val status = (logObj.str("status") ?: "clean").uppercase()
+                val eventType = when (status) {
+                    "SLIP" -> "SLIP"
+                    "SKIP" -> "SKIP"
+                    "LEVERAGE_BREACH" -> "LEVERAGE_BREACH"
+                    "LEVERAGE_OK" -> "LEVERAGE_OK"
+                    else -> "CLEAN"
+                }
+                val badge = when (eventType) {
+                    "SLIP" -> "badge_neg_slip"
+                    "SKIP" -> "badge_neg_skip"
+                    "LEVERAGE_BREACH" -> "badge_neg_breach"
+                    else -> null
+                }
+                if (eventType in setOf("SLIP", "SKIP", "LEVERAGE_BREACH")) {
+                    latestResetDate = dateKey
+                }
+                val logEpoch = runCatching {
+                    LocalDate.parse(dateKey).atTime(21, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrDefault(now)
+                detoxLogs += DetoxLogEntity(
+                    id = 0,
+                    habitId = habitId,
+                    logicalDate = dateKey,
+                    eventType = eventType,
+                    note = "",
+                    minutesUsed = logObj.int("minutesUsed"),
+                    badgeAwarded = badge,
+                    timestampEpochMs = logEpoch
+                )
+            }
+
+            val anchorStr = latestResetDate ?: obj.str("startDate")
+            val anchorEpoch = obj.long("streakAnchorEpochMs") ?: anchorStr?.let {
+                runCatching {
+                    LocalDate.parse(it).atTime(8, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrNull()
+            } ?: now
+
             detoxHabits += DetoxHabitEntity(
-                id = obj.str("id") ?: "detox_${UUID.randomUUID()}",
+                id = habitId,
                 name = obj.str("name") ?: obj.str("title") ?: "Detox Habit",
                 regularRule = obj.str("regularRule") ?: "",
                 leverageRuleText = obj.str("leverageRuleText") ?: obj.str("leverageRule") ?: "",
-                leverageTimeLimitMinutes = obj.int("leverageTimeLimitMinutes"),
-                leverageWeekdaysCsv = obj.str("leverageWeekdaysCsv") ?: "",
-                leverageDatesCsv = obj.str("leverageDatesCsv") ?: "",
-                replacementAction = obj.str("replacementAction") ?: "",
-                streakAnchorEpochMs = obj.long("streakAnchorEpochMs") ?: now,
+                leverageTimeLimitMinutes = obj.int("leverageTimeLimitMinutes") ?: obj.int("leverageCapMinutes"),
+                leverageWeekdaysCsv = weekdaysCsv,
+                leverageDatesCsv = datesCsv,
+                replacementAction = obj.str("replacementAction") ?: obj.str("replacement") ?: "",
+                streakAnchorEpochMs = anchorEpoch,
                 createdAtEpochMs = obj.long("createdAtEpochMs") ?: now
             )
         }
 
-        // Daily Anchors
-        root["dailyAnchors"]?.asArrayOrNull()?.forEachIndexed { idx, el ->
-            val obj = el.asObjectOrNull() ?: return@forEachIndexed
-            dailyAnchors += DailyAnchorEntity(
-                id = obj.str("id") ?: "anchor_${UUID.randomUUID()}",
-                logicalDate = obj.str("logicalDate") ?: obj.str("date") ?: LocalDate.now().toString(),
-                label = obj.str("label") ?: "Anchor",
-                timeText = obj.str("timeText") ?: obj.str("time") ?: "08:00 AM",
-                sortOrder = obj.int("sortOrder") ?: idx
-            )
+        // Daily Anchors: supports both Array and 4.1.1 Object map (date -> list)
+        val anchorsEl = root["dailyAnchors"]
+        if (anchorsEl is JsonArray) {
+            anchorsEl.forEachIndexed { idx, el ->
+                val obj = el.asObjectOrNull() ?: return@forEachIndexed
+                dailyAnchors += DailyAnchorEntity(
+                    id = obj.str("id") ?: "anchor_${UUID.randomUUID()}",
+                    logicalDate = obj.str("logicalDate") ?: obj.str("date") ?: LocalDate.now().toString(),
+                    label = obj.str("label") ?: "Anchor",
+                    timeText = obj.str("timeText") ?: obj.str("time") ?: "08:00 AM",
+                    sortOrder = obj.int("sortOrder") ?: idx
+                )
+            }
+        } else if (anchorsEl is JsonObject) {
+            anchorsEl.forEach { (dateKey, listEl) ->
+                listEl.asArrayOrNull()?.forEachIndexed { idx, el ->
+                    val obj = el.asObjectOrNull() ?: return@forEachIndexed
+                    dailyAnchors += DailyAnchorEntity(
+                        id = "anchor_${dateKey}_$idx",
+                        logicalDate = dateKey,
+                        label = obj.str("label") ?: "Anchor",
+                        timeText = obj.str("timeText") ?: obj.str("time") ?: "08:00 AM",
+                        sortOrder = idx
+                    )
+                }
+            }
         }
 
         // Unknown top-level keys preservation
@@ -553,13 +767,13 @@ object NexaJsonCodec {
             subtasks = subtasks,
             taskCompletions = completions,
             taskDayNotes = taskDayNotes,
-            taskHistory = emptyList(),
+            taskHistory = taskHistory,
             dailyNotes = dailyNotes,
             personalNotes = personalNotes,
             goals = goals,
-            goalMilestones = emptyList(),
+            goalMilestones = goalMilestones,
             detoxHabits = detoxHabits,
-            detoxLogs = emptyList(),
+            detoxLogs = detoxLogs,
             dailyAnchors = dailyAnchors,
             legacyMetadata = LegacyMetadataEntity(
                 sourceSchemaVersion = schemaVersion,
