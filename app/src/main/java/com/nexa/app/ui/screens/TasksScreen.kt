@@ -683,7 +683,7 @@ fun TasksScreen(
                 }
 
                 // Floating minimized completion pill overlaid only after scrolling past the full tracker
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showMiniTracker,
                     enter = slideInVertically(initialOffsetY = { -it }, animationSpec = tween(200)) + fadeIn(tween(180)),
                     exit = slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(160)) + fadeOut(tween(140)),
