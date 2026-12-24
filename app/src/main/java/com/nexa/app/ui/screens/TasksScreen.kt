@@ -98,6 +98,8 @@ import com.nexa.app.ui.components.TaskHistoryBottomSheet
 import com.nexa.app.ui.components.rememberCalendarVisualIndex
 import com.nexa.app.ui.theme.ColorUtils
 import java.time.LocalDate
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 
 @Composable
 fun TasksScreen(
@@ -161,9 +163,10 @@ fun TasksScreen(
     )
 
     val catMap = remember(categories) { categories.associateBy { it.id } }
-    val compSet = remember(completions, dateStr) {
-        completions.filter { it.date == dateStr && it.isCompleted }.map { it.taskId }.toSet()
+    val compByTask = remember(completions, dateStr) {
+        completions.filter { it.date == dateStr }.associateBy { it.taskId }
     }
+    val jsonParser = remember { Json { ignoreUnknownKeys = true } }
 
     val unscheduledTasks = remember(tasks, workspace, filter) {
         tasks.filter { t ->
@@ -173,15 +176,26 @@ fun TasksScreen(
         }
     }
 
-    val scheduledUiModels = remember(tasks, subtasks, compSet, taskDayNotes, catMap, workspace, selectedDate, filter) {
+    val scheduledUiModels = remember(tasks, subtasks, compByTask, taskDayNotes, catMap, workspace, selectedDate, filter) {
         tasks.filter { t ->
             t.taskType != "UNSCHEDULED" &&
                 (filter.bothWorkspaces || t.workspace == workspace.name) &&
                 (filter.allDates || LogicalDayEngine.shouldTaskAppearOnDate(t, selectedDate))
         }.map { t ->
-            val subs = subtasks.filter { it.taskId == t.id }.sortedBy { it.sortOrder }
+            val comp = compByTask[t.id]
+            val rawSubs = subtasks.filter { it.taskId == t.id }.sortedBy { it.sortOrder }
+            val perDaySubMap = if (t.taskType == "DAILY" || t.taskType == "FREQUENT") {
+                comp?.subtaskStatesJson?.let { raw ->
+                    runCatching { jsonParser.decodeFromString<Map<String, Boolean>>(raw) }.getOrNull()
+                }
+            } else null
+            val subs = if (perDaySubMap != null) {
+                rawSubs.map { s -> s.copy(isCompleted = perDaySubMap[s.id] ?: false) }
+            } else {
+                rawSubs
+            }
             val isDone = if (t.taskType == "DAILY" || t.taskType == "FREQUENT") {
-                t.id in compSet
+                comp?.isCompleted == true
             } else {
                 t.isCompleted
             }
@@ -211,7 +225,11 @@ fun TasksScreen(
             val urgOk = filter.urgencyFilter == null || ui.entity.urgency == filter.urgencyFilter
             val catOk = filter.categoryIdFilter == null || ui.entity.categoryId == filter.categoryIdFilter
             statusOk && typeOk && urgOk && catOk
-        }
+        }.sortedWith(
+            compareByDescending<TaskUiModel> { it.entity.isPinned }
+                .thenBy { it.entity.sortOrder }
+                .thenBy { it.entity.createdAtEpochMs }
+        )
     }
 
     val dayAnchors = remember(dailyAnchors, dateStr) {
@@ -220,9 +238,14 @@ fun TasksScreen(
 
     val storedDailyNote = dailyNotes[dateStr to workspace.name].orEmpty()
     var dailyNoteDraft by remember(dateStr, workspace) { mutableStateOf(storedDailyNote) }
+    var lastSyncedDailyNote by remember(dateStr, workspace) { mutableStateOf(storedDailyNote) }
     LaunchedEffect(storedDailyNote, dateStr, workspace) {
-        if (dailyNoteDraft != storedDailyNote && dailyNoteDraft.isEmpty()) {
+        if (storedDailyNote != lastSyncedDailyNote && dailyNoteDraft == lastSyncedDailyNote) {
             dailyNoteDraft = storedDailyNote
+            lastSyncedDailyNote = storedDailyNote
+        } else if (dailyNoteDraft.isEmpty() && storedDailyNote.isNotEmpty()) {
+            dailyNoteDraft = storedDailyNote
+            lastSyncedDailyNote = storedDailyNote
         }
     }
 
@@ -706,6 +729,16 @@ private fun TaskCard(
     }
 
     var dayNoteDraft by remember(ui.entity.id, dateStr) { mutableStateOf(ui.dayNote) }
+    var lastSyncedDayNote by remember(ui.entity.id, dateStr) { mutableStateOf(ui.dayNote) }
+    LaunchedEffect(ui.dayNote, ui.entity.id, dateStr) {
+        if (ui.dayNote != lastSyncedDayNote && dayNoteDraft == lastSyncedDayNote) {
+            dayNoteDraft = ui.dayNote
+            lastSyncedDayNote = ui.dayNote
+        } else if (dayNoteDraft.isEmpty() && ui.dayNote.isNotEmpty()) {
+            dayNoteDraft = ui.dayNote
+            lastSyncedDayNote = ui.dayNote
+        }
+    }
     var editingSubtaskId by remember { mutableStateOf<String?>(null) }
     var editingSubtaskText by remember { mutableStateOf("") }
 
@@ -748,15 +781,46 @@ private fun TaskCard(
                             else -> ui.entity.taskType.replace("_", " ")
                         }
                         SmallTag(typeLabel, contentColor)
+                        val schedDate = ui.entity.scheduledDate
+                        if (schedDate != null && schedDate != dateStr) {
+                            SmallTag(schedDate, contentColor)
+                        }
                         SmallTag(ui.category?.name ?: "General", contentColor)
                         SmallTag(ui.entity.urgency, ColorUtils.urgencyColor(ui.entity.urgency))
-                        if (ui.entity.isRolledOver) SmallTag("Rolled Over", rolloverColor)
+                        if (ui.entity.timeWindow.isNotBlank() && ui.entity.timeWindow != "Anytime") {
+                            SmallTag(ui.entity.timeWindow, contentColor)
+                        }
+                        val st = ui.entity.startTime
+                        val et = ui.entity.endTime
+                        if (!st.isNullOrBlank()) {
+                            val span = if (!et.isNullOrBlank()) "$st–$et" else st
+                            SmallTag(span, contentColor)
+                        }
+                        val due = ui.entity.deadlineTime
+                        if (!due.isNullOrBlank()) {
+                            SmallTag("Due $due", Color(0xFFF59E0B))
+                        }
+                        if (ui.entity.isRolledOver) {
+                            val from = ui.entity.originalDate?.let { " from $it" }.orEmpty()
+                            SmallTag("Rolled Over$from", rolloverColor)
+                        }
                         if (ui.entity.delayCount > 0 && !ui.entity.delayReason.isNullOrBlank()) {
                             SmallTag("Delayed ×${ui.entity.delayCount}: ${ui.entity.delayReason}", Color(0xFFFCA5A5))
                         }
                         if (ui.isPartiallyCompleted) {
                             SmallTag("${ui.completedSubtasksCount}/${ui.subtasks.size} completed", contentColor)
                         }
+                    }
+                    if (!isDayNoteExpanded && ui.dayNote.isNotBlank()) {
+                        Text(
+                            text = "Note: ${ui.dayNote}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = contentColor.copy(alpha = 0.8f),
+                            maxLines = 2,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clickable { onToggleDayNoteExpanded() }
+                        )
                     }
                 }
                 if (!isReadOnly) {

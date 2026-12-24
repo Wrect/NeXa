@@ -46,9 +46,10 @@ fun RecordsScreen(
 ) {
     val wsTasks = remember(tasks, workspace) { tasks.filter { it.workspace == workspace.name } }
     val wsTaskIds = remember(wsTasks) { wsTasks.map { it.id }.toSet() }
-    val checkOffs = remember(wsTasks, completions, wsTaskIds) {
+    val checkOffs = remember(wsTasks, completions) {
         val oneOffDone = wsTasks.count { it.taskType != "DAILY" && it.taskType != "FREQUENT" && it.isCompleted }
-        val recurringDone = completions.count { it.taskId in wsTaskIds && it.isCompleted }
+        val recurringIds = wsTasks.filter { it.taskType == "DAILY" || it.taskType == "FREQUENT" }.map { it.id }.toSet()
+        val recurringDone = completions.count { it.taskId in recurringIds && it.isCompleted }
         oneOffDone + recurringDone
     }
     val rolledOverCount = remember(wsTasks) { wsTasks.count { it.isRolledOver } }

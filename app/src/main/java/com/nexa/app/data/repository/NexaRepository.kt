@@ -102,11 +102,22 @@ class NexaRepository(
         val now = System.currentTimeMillis()
         db.withTransaction {
             val allTasks = db.taskDao().getAll()
+            val allCompletions = db.taskCompletionDao().getAll()
+                .filter { it.isCompleted }
+                .map { it.taskId to it.date }
+                .toSet()
+
             for (task in allTasks) {
                 val shouldRollOver = when (task.taskType) {
-                    "OFFICIAL", "FREQUENT" -> {
+                    "OFFICIAL" -> {
                         val date = LogicalDayEngine.parseDateOrNull(task.scheduledDate)
                         date != null && date.isBefore(activeLogicalDate) && !task.isCompleted &&
+                            (task.deletedFromDate == null || activeLogicalDate.isBefore(LocalDate.parse(task.deletedFromDate)))
+                    }
+                    "FREQUENT" -> {
+                        val date = LogicalDayEngine.parseDateOrNull(task.scheduledDate)
+                        val doneOnScheduled = task.scheduledDate != null && (task.id to task.scheduledDate) in allCompletions
+                        date != null && date.isBefore(activeLogicalDate) && !doneOnScheduled &&
                             (task.deletedFromDate == null || activeLogicalDate.isBefore(LocalDate.parse(task.deletedFromDate)))
                     }
                     else -> false // DAILY & NORMAL stay anchored
@@ -190,10 +201,10 @@ class NexaRepository(
                 )
             } else {
                 db.taskDao().upsert(task.copy(isCompleted = completed, updatedAtEpochMs = now))
-            }
-            // Bulk-check/uncheck subtasks
-            if (subtasks.isNotEmpty()) {
-                db.subtaskDao().upsertAll(subtasks.map { it.copy(isCompleted = completed) })
+                // Bulk-check/uncheck subtasks for non-recurring tasks only (recurring keeps per-day JSON)
+                if (subtasks.isNotEmpty()) {
+                    db.subtaskDao().upsertAll(subtasks.map { it.copy(isCompleted = completed) })
+                }
             }
             db.taskHistoryDao().insert(
                 TaskHistoryEntity(0, task.id, now, "completion ($dateStr)", (!completed).toString(), completed.toString())
@@ -204,31 +215,44 @@ class NexaRepository(
     suspend fun toggleSubtask(task: TaskEntity, subtask: SubtaskEntity, dateStr: String) {
         val now = System.currentTimeMillis()
         db.withTransaction {
-            val newChecked = !subtask.isCompleted
-            db.subtaskDao().upsert(subtask.copy(isCompleted = newChecked))
-            val allSubs = db.subtaskDao().getForTask(task.id).map {
-                if (it.id == subtask.id) it.copy(isCompleted = newChecked) else it
-            }
-            val allDone = allSubs.isNotEmpty() && allSubs.all { it.isCompleted }
+            val allSubs = db.subtaskDao().getForTask(task.id)
             if (task.taskType == "DAILY" || task.taskType == "FREQUENT") {
-                val stateMap = allSubs.associate { it.id to it.isCompleted }
+                val existingComp = db.taskCompletionDao().get(task.id, dateStr)
+                val existingMap = existingComp?.subtaskStatesJson?.let { raw ->
+                    runCatching { json.decodeFromString<Map<String, Boolean>>(raw) }.getOrNull()
+                } ?: allSubs.associate { it.id to it.isCompleted }
+                val currentChecked = existingMap[subtask.id] ?: subtask.isCompleted
+                val newChecked = !currentChecked
+                val updatedMap = allSubs.associate { s ->
+                    s.id to if (s.id == subtask.id) newChecked else (existingMap[s.id] ?: false)
+                }
+                val allDone = allSubs.isNotEmpty() && updatedMap.values.all { it }
                 db.taskCompletionDao().upsert(
                     TaskCompletionEntity(
                         taskId = task.id,
                         date = dateStr,
                         isCompleted = allDone,
-                        subtaskStatesJson = json.encodeToString(stateMap),
+                        subtaskStatesJson = json.encodeToString(updatedMap),
                         updatedAtEpochMs = now
                     )
                 )
+                db.taskHistoryDao().insert(
+                    TaskHistoryEntity(0, task.id, now, "subtask:${subtask.title} ($dateStr)", currentChecked.toString(), newChecked.toString())
+                )
             } else {
+                val newChecked = !subtask.isCompleted
+                db.subtaskDao().upsert(subtask.copy(isCompleted = newChecked))
+                val updatedSubs = allSubs.map {
+                    if (it.id == subtask.id) it.copy(isCompleted = newChecked) else it
+                }
+                val allDone = updatedSubs.isNotEmpty() && updatedSubs.all { it.isCompleted }
                 if (task.isCompleted != allDone) {
                     db.taskDao().upsert(task.copy(isCompleted = allDone, updatedAtEpochMs = now))
                 }
+                db.taskHistoryDao().insert(
+                    TaskHistoryEntity(0, task.id, now, "subtask:${subtask.title}", subtask.isCompleted.toString(), newChecked.toString())
+                )
             }
-            db.taskHistoryDao().insert(
-                TaskHistoryEntity(0, task.id, now, "subtask:${subtask.title}", subtask.isCompleted.toString(), newChecked.toString())
-            )
         }
     }
 

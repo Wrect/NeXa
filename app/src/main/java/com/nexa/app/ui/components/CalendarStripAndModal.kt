@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -132,8 +133,9 @@ fun CalendarStrip(
     onOpenFullCalendar: () -> Unit
 ) {
     val dates = remember(activeLogicalDate) {
-        (-14..30).map { activeLogicalDate.plusDays(it.toLong()) }
+        (-30..30).map { activeLogicalDate.plusDays(it.toLong()) }
     }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = 27)
 
     Row(
         modifier = Modifier
@@ -142,6 +144,7 @@ fun CalendarStrip(
         verticalAlignment = Alignment.CenterVertically
     ) {
         LazyRow(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)

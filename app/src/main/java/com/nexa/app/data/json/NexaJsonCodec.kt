@@ -355,84 +355,158 @@ object NexaJsonCodec {
             categoryNameToId[name] = id
         }
 
-        // Build 4.1.1 completion lookup (date -> taskId -> checked)
+        // Helper to parse YYYY-MM-DD at given local hour to epoch ms
+        fun dateToEpochMs(dateStr: String?, hour: Int = 8): Long {
+            val parsed = dateStr?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return now
+            return runCatching {
+                parsed.atTime(hour, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            }.getOrDefault(now)
+        }
+
+        // Map original template ID -> ordered version windows so completions, subtasks & notes route accurately
+        class TemplateVerWindow(
+            val taskId: String,
+            val fromDate: String,
+            val toDateExcl: String?,
+            val subtaskIdMap: Map<String, String>
+        )
+        val templateVersionMap = mutableMapOf<String, MutableList<TemplateVerWindow>>()
+
+        fun resolveVersionForDate(rawTaskId: String, dateStr: String): TemplateVerWindow? {
+            val windows = templateVersionMap[rawTaskId] ?: return null
+            return windows.firstOrNull { w ->
+                dateStr >= w.fromDate && (w.toDateExcl == null || dateStr < w.toDateExcl)
+            } ?: windows.firstOrNull()
+        }
+
+        // Build 4.1.1 completion lookup (date -> taskId -> entry object)
+        val nestedCompletionsByDate = mutableMapOf<String, Map<String, JsonObject>>()
         val nestedCheckedMap = mutableMapOf<Pair<String, String>, Boolean>()
         root["completions"]?.asObjectOrNull()?.forEach { (key, value) ->
             if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
+                val inner = mutableMapOf<String, JsonObject>()
                 value.forEach { (taskId, entryEl) ->
-                    val entryObj = entryEl.asObjectOrNull()
-                    val checked = entryObj?.bool("checked") ?: entryObj?.bool("isCompleted") ?: false
+                    val entryObj = entryEl.asObjectOrNull() ?: return@forEach
+                    inner[taskId] = entryObj
+                    val checked = entryObj.bool("checked") ?: entryObj.bool("isCompleted") ?: false
                     nestedCheckedMap[taskId to key] = checked
                 }
+                nestedCompletionsByDate[key] = inner
             }
         }
 
-        // 4.x taskTemplates (with versions array)
+        // 4.x taskTemplates (preserve every version window via deletedFromDate + unique subtask IDs)
         root["taskTemplates"]?.asArrayOrNull()?.forEachIndexed { idx, el ->
             val tpl = el.asObjectOrNull() ?: return@forEachIndexed
-            val id = tpl.str("id") ?: "tpl_${UUID.randomUUID()}"
-            val versions = tpl["versions"]?.asArrayOrNull()?.mapNotNull { it.asObjectOrNull() }.orEmpty()
-            val firstVer = versions.firstOrNull()
-            val latestVer = versions.lastOrNull() ?: tpl
-
-            val title = latestVer.str("title") ?: latestVer.str("text") ?: "Untitled Task"
-            val rawWorkspace = (tpl.str("workspace") ?: latestVer.str("workspace") ?: "").uppercase()
+            val baseId = tpl.str("id") ?: "tpl_${UUID.randomUUID()}"
+            val rawWorkspace = (tpl.str("workspace") ?: "").uppercase()
             val workspace = if (rawWorkspace == "OFFICIAL") "OFFICIAL" else "PERSONAL"
-            val freqType = (latestVer.str("freqType") ?: latestVer.str("taskType") ?: "daily").lowercase()
-            val mappedType = when {
-                freqType == "daily" -> "DAILY"
-                freqType.startsWith("frequent") || freqType == "recurring" -> "FREQUENT"
-                workspace == "OFFICIAL" -> "OFFICIAL"
-                else -> "DAILY"
-            }
-            val cycleDays = if (freqType == "frequent_weekdays") {
-                7
+            val rawVersions = tpl["versions"]?.asArrayOrNull()?.mapNotNull { it.asObjectOrNull() }.orEmpty()
+            val versions = if (rawVersions.isEmpty()) {
+                listOf(tpl)
             } else {
-                latestVer.int("cycleDays") ?: latestVer.int("recurrenceCycleDays") ?: 1
+                rawVersions.sortedBy { it.str("effectiveFrom") ?: "1970-01-01" }
             }
-            val scheduledDate = latestVer.str("effectiveFrom") ?: firstVer?.str("effectiveFrom") ?: LocalDate.now().toString()
-            val originalDate = firstVer?.str("effectiveFrom") ?: scheduledDate
-            val domain = latestVer.str("domain") ?: latestVer.str("categoryId")
-            val categoryId = ensureCategoryId(domain)
 
-            tasks += TaskEntity(
-                id = id,
-                workspace = workspace,
-                title = title,
-                taskType = mappedType,
-                categoryId = categoryId,
-                urgency = (latestVer.str("urgency") ?: "MEDIUM").uppercase(),
-                customFillHex = latestVer.str("customFillHex"),
-                isPinned = tpl.bool("isPinned") ?: false,
-                scheduledDate = scheduledDate,
-                startDate = null,
-                endDate = null,
-                timeWindow = latestVer.str("timeWindow") ?: "Anytime",
-                startTime = latestVer.str("startTime")?.ifBlank { null },
-                endTime = latestVer.str("endTime")?.ifBlank { null },
-                deadlineTime = (latestVer.str("deadlineTime") ?: latestVer.str("deadline"))?.ifBlank { null },
-                recurrenceCycleDays = if (mappedType == "FREQUENT") cycleDays else null,
-                isCompleted = false,
-                isRolledOver = false,
-                originalDate = originalDate,
-                delayReason = null,
-                delayCount = 0,
-                sortOrder = tpl.int("order") ?: tpl.int("sortOrder") ?: idx,
-                createdAtEpochMs = now,
-                updatedAtEpochMs = now,
-                deletedFromDate = tpl.str("deletedFrom") ?: tpl.str("deletedFromDate")
-            )
+            val windows = mutableListOf<TemplateVerWindow>()
+            versions.forEachIndexed { vi, ver ->
+                val isLatest = vi == versions.lastIndex
+                val fromDate = ver.str("effectiveFrom") ?: LocalDate.now().toString()
+                val toDateExcl = if (isLatest) {
+                    tpl.str("deletedFrom") ?: tpl.str("deletedFromDate")
+                } else {
+                    versions[vi + 1].str("effectiveFrom")
+                }
+                val mappedId = if (isLatest) baseId else "${baseId}_v_${fromDate.replace("-", "_")}"
+                val verWorkspace = when ((ver.str("workspace") ?: "").uppercase()) {
+                    "OFFICIAL" -> "OFFICIAL"
+                    "PERSONAL" -> "PERSONAL"
+                    else -> workspace
+                }
+                val freqType = (ver.str("freqType") ?: ver.str("taskType") ?: "daily").lowercase()
+                val mappedType = when {
+                    freqType == "daily" -> "DAILY"
+                    freqType.startsWith("frequent") || freqType == "recurring" -> "FREQUENT"
+                    verWorkspace == "OFFICIAL" -> "OFFICIAL"
+                    else -> "DAILY"
+                }
+                val cycleDays = if (freqType == "frequent_weekdays") {
+                    7
+                } else {
+                    ver.int("cycleDays") ?: ver.int("recurrenceCycleDays") ?: 1
+                }
+                // For weekly weekday templates (e.g. weekDays: [6] = Sat), anchor to first matching weekday >= fromDate
+                val anchorDate = if (freqType == "frequent_weekdays") {
+                    val targetJsDay = ver["weekDays"]?.asArrayOrNull()?.firstOrNull()?.asPrimitiveContent()?.toIntOrNull()
+                    val baseDt = runCatching { LocalDate.parse(fromDate) }.getOrNull()
+                    if (targetJsDay != null && baseDt != null) {
+                        val targetIso = if (targetJsDay == 0) 7 else targetJsDay
+                        var d = baseDt
+                        repeat(7) { if (d.dayOfWeek.value != targetIso) d = d.plusDays(1) }
+                        d.toString()
+                    } else fromDate
+                } else fromDate
 
-            latestVer["subtasks"]?.asArrayOrNull()?.forEachIndexed { sIdx, subEl ->
-                val subObj = subEl.asObjectOrNull() ?: return@forEachIndexed
-                subtasks += SubtaskEntity(
-                    id = subObj.str("id") ?: "sub_${UUID.randomUUID()}",
-                    taskId = id,
-                    title = subObj.str("title") ?: subObj.str("text") ?: "Subtask",
-                    sortOrder = subObj.int("sortOrder") ?: sIdx,
-                    isCompleted = subObj.bool("isCompleted") ?: subObj.bool("completed") ?: false
+                val title = ver.str("title") ?: ver.str("text") ?: "Untitled Task"
+                val categoryId = ensureCategoryId(ver.str("domain") ?: ver.str("categoryId"))
+
+                tasks += TaskEntity(
+                    id = mappedId,
+                    workspace = verWorkspace,
+                    title = title,
+                    taskType = mappedType,
+                    categoryId = categoryId,
+                    urgency = (ver.str("urgency") ?: "MEDIUM").uppercase(),
+                    customFillHex = ver.str("customFillHex"),
+                    isPinned = tpl.bool("isPinned") ?: false,
+                    scheduledDate = anchorDate,
+                    startDate = null,
+                    endDate = null,
+                    timeWindow = ver.str("timeWindow") ?: "Anytime",
+                    startTime = ver.str("startTime")?.ifBlank { null },
+                    endTime = ver.str("endTime")?.ifBlank { null },
+                    deadlineTime = (ver.str("deadlineTime") ?: ver.str("deadline"))?.ifBlank { null },
+                    recurrenceCycleDays = if (mappedType == "FREQUENT") cycleDays else null,
+                    isCompleted = false,
+                    isRolledOver = false,
+                    originalDate = anchorDate,
+                    delayReason = null,
+                    delayCount = 0,
+                    sortOrder = tpl.int("order") ?: tpl.int("sortOrder") ?: idx,
+                    createdAtEpochMs = dateToEpochMs(fromDate, 8),
+                    updatedAtEpochMs = dateToEpochMs(fromDate, 8),
+                    deletedFromDate = toDateExcl
                 )
+
+                val subIdMap = mutableMapOf<String, String>()
+                ver["subtasks"]?.asArrayOrNull()?.forEachIndexed { sIdx, subEl ->
+                    val subObj = subEl.asObjectOrNull() ?: return@forEachIndexed
+                    val origSubId = subObj.str("id") ?: "sub_${UUID.randomUUID()}"
+                    val uniqueSubId = if (isLatest) origSubId else "${mappedId}__$origSubId"
+                    subIdMap[origSubId] = uniqueSubId
+
+                    // Infer default completion state from latest completion inside this version window
+                    var defaultChecked = subObj.bool("isCompleted") ?: subObj.bool("completed") ?: false
+                    nestedCompletionsByDate.entries.sortedBy { it.key }.forEach { (d, dayMap) ->
+                        val inWindow = d >= fromDate && (toDateExcl == null || d < toDateExcl)
+                        if (inWindow) {
+                            val subState = dayMap[baseId]?.get("subtasks")?.asObjectOrNull()?.bool(origSubId)
+                            if (subState != null) defaultChecked = subState
+                        }
+                    }
+
+                    subtasks += SubtaskEntity(
+                        id = uniqueSubId,
+                        taskId = mappedId,
+                        title = subObj.str("title") ?: subObj.str("text") ?: "Subtask",
+                        sortOrder = subObj.int("sortOrder") ?: sIdx,
+                        isCompleted = defaultChecked
+                    )
+                }
+
+                windows += TemplateVerWindow(mappedId, fromDate, toDateExcl, subIdMap)
             }
+            templateVersionMap[baseId] = windows
         }
 
         // Legacy 2.0/3.0 flat tasks + 4.x oneOffTasks
@@ -476,10 +550,13 @@ object NexaJsonCodec {
             val isDone = obj.bool("isCompleted") ?: obj.bool("completed") ?: completedFromNested ?: false
 
             delays.forEach { dh ->
+                val ts = dh.str("loggedAt")?.let {
+                    runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+                } ?: now
                 taskHistory += TaskHistoryEntity(
                     id = 0,
                     taskId = id,
-                    timestampEpochMs = now,
+                    timestampEpochMs = ts,
                     fieldChanged = "delayed (${dh.str("reason").orEmpty()})",
                     oldValue = dh.str("fromDate"),
                     newValue = dh.str("toDate")
@@ -509,8 +586,8 @@ object NexaJsonCodec {
                 delayReason = delayReason,
                 delayCount = delayCount,
                 sortOrder = obj.int("sortOrder") ?: obj.int("order") ?: idx,
-                createdAtEpochMs = obj.long("createdAtEpochMs") ?: now,
-                updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: now,
+                createdAtEpochMs = obj.long("createdAtEpochMs") ?: dateToEpochMs(originalDate, 8),
+                updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: dateToEpochMs(scheduledDate, 8),
                 deletedFromDate = obj.str("deletedFromDate")
             )
 
@@ -526,54 +603,114 @@ object NexaJsonCodec {
             }
         }
 
-        val validTaskIds = tasks.map { it.id }.toSet()
+        // Synthesize archived rows for deleted task IDs still referenced by completions (e.g. t4)
+        val knownTaskIds = tasks.map { it.id }.toMutableSet()
+        val orphanDatesById = mutableMapOf<String, MutableList<String>>()
+        nestedCompletionsByDate.forEach { (dateKey, dayMap) ->
+            dayMap.keys.forEach { rawTid ->
+                if (rawTid !in knownTaskIds && rawTid !in templateVersionMap) {
+                    orphanDatesById.getOrPut(rawTid) { mutableListOf() }.add(dateKey)
+                }
+            }
+        }
+        orphanDatesById.forEach { (oid, dates) ->
+            val sorted = dates.sorted()
+            val firstD = sorted.first()
+            val endExcl = runCatching { LocalDate.parse(sorted.last()).plusDays(1).toString() }.getOrNull()
+            tasks += TaskEntity(
+                id = oid,
+                workspace = "PERSONAL",
+                title = "Archived Daily Task ($oid)",
+                taskType = "DAILY",
+                categoryId = "cat_general",
+                urgency = "LOW",
+                customFillHex = null,
+                isPinned = false,
+                scheduledDate = firstD,
+                startDate = null,
+                endDate = null,
+                timeWindow = "Anytime",
+                startTime = null,
+                endTime = null,
+                deadlineTime = null,
+                recurrenceCycleDays = null,
+                isCompleted = false,
+                isRolledOver = false,
+                originalDate = firstD,
+                delayReason = null,
+                delayCount = 0,
+                sortOrder = 99,
+                createdAtEpochMs = dateToEpochMs(firstD, 8),
+                updatedAtEpochMs = dateToEpochMs(sorted.last(), 20),
+                deletedFromDate = endExcl
+            )
+            knownTaskIds.add(oid)
+        }
 
-        // Completions: supports both 2.0/3.0 ("taskId::date": bool|obj) and 4.1.1 ("YYYY-MM-DD": { "taskId": { "checked": bool, "subtasks": {} } })
+        val validTaskIds = knownTaskIds.toSet()
+
+        // Completions: route template completions to exact version window + remap subtask IDs
         root["completions"]?.asObjectOrNull()?.forEach { (key, value) ->
             if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
-                value.forEach { (taskId, entryEl) ->
-                    if (taskId in validTaskIds) {
+                val ts = dateToEpochMs(key, 20)
+                value.forEach { (rawTid, entryEl) ->
+                    val verWin = resolveVersionForDate(rawTid, key)
+                    val targetTid = verWin?.taskId ?: rawTid
+                    if (targetTid in validTaskIds) {
                         val obj = entryEl.asObjectOrNull()
                         val done = obj?.bool("checked") ?: obj?.bool("isCompleted") ?: false
-                        val subsJson = obj?.get("subtasks")?.toString()
-                        completions += TaskCompletionEntity(taskId, key, done, subsJson, now)
+                        val rawSubObj = obj?.get("subtasks")?.asObjectOrNull()
+                        val subsJson = if (rawSubObj != null && rawSubObj.isNotEmpty()) {
+                            val remapped = rawSubObj.entries.associate { (sk, sv) ->
+                                (verWin?.subtaskIdMap?.get(sk) ?: sk) to (sv.asPrimitiveContent()?.toBooleanStrictOrNull() ?: false)
+                            }
+                            json.encodeToString(remapped)
+                        } else null
+                        completions += TaskCompletionEntity(targetTid, key, done, subsJson, ts)
                     }
                 }
             } else {
                 val parts = key.split("::", "|")
-                if (parts.size >= 2 && parts[0] in validTaskIds) {
-                    val taskId = parts[0]
+                if (parts.size >= 2) {
+                    val rawTid = parts[0]
                     val date = parts[1]
-                    when (value) {
-                        is JsonPrimitive -> completions += TaskCompletionEntity(
-                            taskId, date, value.booleanOrNull ?: false, null, now
-                        )
-                        is JsonObject -> completions += TaskCompletionEntity(
-                            taskId, date,
-                            value.bool("checked") ?: value.bool("completed") ?: value.bool("isCompleted") ?: false,
-                            value["subtasks"]?.toString(), now
-                        )
-                        else -> Unit
+                    val targetTid = resolveVersionForDate(rawTid, date)?.taskId ?: rawTid
+                    if (targetTid in validTaskIds) {
+                        val ts = dateToEpochMs(date, 20)
+                        when (value) {
+                            is JsonPrimitive -> completions += TaskCompletionEntity(
+                                targetTid, date, value.booleanOrNull ?: false, null, ts
+                            )
+                            is JsonObject -> completions += TaskCompletionEntity(
+                                targetTid, date,
+                                value.bool("checked") ?: value.bool("completed") ?: value.bool("isCompleted") ?: false,
+                                value["subtasks"]?.toString(), ts
+                            )
+                            else -> Unit
+                        }
                     }
                 }
             }
         }
 
-        // Task Notes: supports both "taskId::date": text and 4.1.1 "YYYY-MM-DD": { "taskId": text }
+        // Task Notes: route to exact version window
         root["taskNotes"]?.asObjectOrNull()?.forEach { (key, value) ->
             if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(key) && value is JsonObject) {
-                value.forEach { (taskId, textEl) ->
+                val ts = dateToEpochMs(key, 21)
+                value.forEach { (rawTid, textEl) ->
+                    val targetTid = resolveVersionForDate(rawTid, key)?.taskId ?: rawTid
                     val text = textEl.asPrimitiveContent()?.trim().orEmpty()
-                    if (taskId in validTaskIds && text.isNotEmpty()) {
-                        taskDayNotes += TaskDayNoteEntity(taskId, key, LocalKeystoreCrypto.encrypt(text), now)
+                    if (targetTid in validTaskIds && text.isNotEmpty()) {
+                        taskDayNotes += TaskDayNoteEntity(targetTid, key, LocalKeystoreCrypto.encrypt(text), ts)
                     }
                 }
             } else {
                 val parts = key.split("::", "|")
-                if (parts.size >= 2 && parts[0] in validTaskIds) {
+                if (parts.size >= 2) {
+                    val targetTid = resolveVersionForDate(parts[0], parts[1])?.taskId ?: parts[0]
                     val text = value.asPrimitiveContent()?.trim().orEmpty()
-                    if (text.isNotEmpty()) {
-                        taskDayNotes += TaskDayNoteEntity(parts[0], parts[1], LocalKeystoreCrypto.encrypt(text), now)
+                    if (targetTid in validTaskIds && text.isNotEmpty()) {
+                        taskDayNotes += TaskDayNoteEntity(targetTid, parts[1], LocalKeystoreCrypto.encrypt(text), dateToEpochMs(parts[1], 21))
                     }
                 }
             }
@@ -603,6 +740,7 @@ object NexaJsonCodec {
         root["notes"]?.asArrayOrNull()?.forEach { el ->
             val obj = el.asObjectOrNull() ?: return@forEach
             val body = obj.str("body") ?: obj.str("content") ?: obj.str("text") ?: ""
+            val effMs = dateToEpochMs(obj.str("effectiveDate"), 12)
             personalNotes += PersonalNoteEntity(
                 id = obj.str("id") ?: "pnote_${UUID.randomUUID()}",
                 title = obj.str("title") ?: "",
@@ -612,8 +750,8 @@ object NexaJsonCodec {
                 isPinned = obj.bool("isPinned") ?: obj.bool("pinned") ?: false,
                 pinnedCalendarDate = obj.str("pinnedCalendarDate"),
                 pinColorHex = obj.str("pinColorHex"),
-                createdAtEpochMs = obj.long("createdAtEpochMs") ?: now,
-                updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: now
+                createdAtEpochMs = obj.long("createdAtEpochMs") ?: effMs,
+                updatedAtEpochMs = obj.long("updatedAtEpochMs") ?: effMs
             )
         }
 

@@ -233,6 +233,35 @@ private fun DetoxHabitCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            var showLogs by remember(ui.entity.id) { mutableStateOf(false) }
+            if (ui.logs.isNotEmpty()) {
+                TextButton(
+                    onClick = { showLogs = !showLogs },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        if (showLogs) "Hide Log History (${ui.logs.size})" else "Show Log History (${ui.logs.size})",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                if (showLogs) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ui.logs.take(30).forEach { entry ->
+                            val tint = when (entry.eventType) {
+                                "SLIP", "LEVERAGE_BREACH" -> MaterialTheme.colorScheme.error
+                                "SKIP" -> Color(0xFFD97706)
+                                else -> Color(0xFF10B981)
+                            }
+                            Text(
+                                text = "${entry.logicalDate} · ${entry.eventType}${if (entry.note.isNotBlank()) " — ${entry.note}" else ""}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tint
+                            )
+                        }
+                    }
+                }
+            }
+
             if (ui.earnedPositiveBadges.isNotEmpty() || ui.negativeBadges.isNotEmpty()) {
                 Row(
                     modifier = Modifier
