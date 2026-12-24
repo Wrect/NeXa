@@ -441,8 +441,11 @@ object NexaJsonCodec {
                     val baseDt = runCatching { LocalDate.parse(fromDate) }.getOrNull()
                     if (targetJsDay != null && baseDt != null) {
                         val targetIso = if (targetJsDay == 0) 7 else targetJsDay
-                        var d = baseDt
-                        repeat(7) { if (d.dayOfWeek.value != targetIso) d = d.plusDays(1) }
+                        var d: LocalDate = baseDt
+                        for (step in 0 until 7) {
+                            if (d.dayOfWeek.value == targetIso) break
+                            d = d.plusDays(1)
+                        }
                         d.toString()
                     } else fromDate
                 } else fromDate
