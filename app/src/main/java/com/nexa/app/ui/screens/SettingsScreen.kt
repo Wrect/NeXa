@@ -73,8 +73,8 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(10.dp, 6.dp, 10.dp, 24.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         item(key = "sec_privacy") {
             SettingsCard("Security & Privacy") {
@@ -190,7 +190,7 @@ fun SettingsScreen(
             SettingsCard("Appearance") {
                 ToggleRow(
                     title = "Dark Theme",
-                    subtitle = "Calm matte dark (#0D1017) vs soft low-glare light (#EEF1F6)",
+                    subtitle = "Obsidian glass dark (#05070D) vs soft glass light (#EAF0F9)",
                     checked = settings.isDarkTheme,
                     onCheckedChange = onSetDarkTheme
                 )
@@ -261,10 +261,10 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .nexaGlassPanel(shape = RoundedCornerShape(18.dp)),
+            .nexaGlassPanel(shape = RoundedCornerShape(14.dp)),
         color = Color.Transparent
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = g.neonCyan)
             content()
         }

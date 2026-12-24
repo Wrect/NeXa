@@ -205,10 +205,10 @@ fun MainShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .nexaGlassPanel(shape = RoundedCornerShape(22.dp), strong = true)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -217,11 +217,11 @@ fun MainShell(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
                                         .background(
                                             Brush.linearGradient(
@@ -231,7 +231,7 @@ fun MainShell(
                                 )
                                 Text(
                                     text = "NEXA",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 2.sp,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -242,9 +242,9 @@ fun MainShell(
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (g.isDark) Color(0x33FFFFFF) else Color(0x180F172A))
+                                    .background(if (g.isDark) Color(0xCC0A101C) else Color(0x180F172A))
                                     .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                    .padding(3.dp),
+                                    .padding(2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Workspace.entries.forEach { ws ->
@@ -260,14 +260,16 @@ fun MainShell(
                                                 }
                                             )
                                             .clickable { viewModel.setWorkspace(ws) }
-                                            .padding(horizontal = 14.dp, vertical = 5.dp),
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = ws.label,
                                             style = MaterialTheme.typography.labelLarge,
-                                            fontSize = 12.sp,
-                                            color = if (selected) Color(0xFF061321) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp,
+                                            color = if (selected) {
+                                                if (g.isDark) Color(0xFF04111E) else Color.White
+                                            } else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         )
                                     }
@@ -276,9 +278,9 @@ fun MainShell(
 
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(if (g.isDark) Color(0x22FFFFFF) else Color(0x1A0F172A))
+                                    .background(if (g.isDark) Color(0xFF131D30) else Color(0x1A0F172A))
                                     .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.35f), CircleShape)
                                     .clickable { viewModel.setDarkTheme(!settings.isDarkTheme) },
                                 contentAlignment = Alignment.Center
@@ -287,22 +289,22 @@ fun MainShell(
                                     imageVector = if (settings.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
                                     contentDescription = "Toggle Theme",
                                     tint = if (settings.isDarkTheme) g.neonAmber else g.neonIndigo,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
 
-                        // Prominent glass Personal Notes bar
+                        // Prominent compact glass Personal Notes bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .nexaGlassPanel(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(11.dp),
                                     strong = false,
-                                    accentBorder = g.neonCyan.copy(alpha = 0.7f)
+                                    accentBorder = g.neonCyan.copy(alpha = 0.55f)
                                 )
                                 .clickable { viewModel.setActiveTab(MainTab.PERSONAL_NOTES) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -311,13 +313,13 @@ fun MainShell(
                                     Icons.Default.Notes,
                                     contentDescription = null,
                                     tint = g.neonCyan,
-                                    modifier = Modifier.size(17.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
                                     text = "Personal Notes (${personalNotes.size}) · Quick Notes, Rants & Ideas",
                                     style = MaterialTheme.typography.labelLarge,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -325,7 +327,7 @@ fun MainShell(
                                 Icons.Default.ArrowForward,
                                 contentDescription = "Open Personal Notes",
                                 tint = g.neonCyan,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -337,18 +339,18 @@ fun MainShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp)
+                                .height(54.dp)
                                 .nexaGlassPanel(
-                                    shape = RoundedCornerShape(24.dp),
+                                    shape = RoundedCornerShape(20.dp),
                                     strong = true,
-                                    accentBorder = g.neonCyan.copy(alpha = 0.4f)
+                                    accentBorder = g.neonCyan.copy(alpha = 0.35f)
                                 )
-                                .padding(horizontal = 6.dp),
+                                .padding(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -365,20 +367,20 @@ fun MainShell(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(
                                             if (selected) g.neonCyan.copy(alpha = 0.16f) else Color.Transparent
                                         )
                                         .clickable { viewModel.setActiveTab(tab) }
-                                        .padding(vertical = 7.dp),
+                                        .padding(vertical = 5.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = label,
                                         tint = if (selected) g.neonCyan else g.subtleText,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = label,

@@ -1,5 +1,12 @@
 package com.nexa.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +42,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
@@ -58,10 +68,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexa.app.data.db.CategoryEntity
 import com.nexa.app.data.db.DailyAnchorEntity
@@ -101,6 +114,7 @@ import com.nexa.app.ui.components.rememberCalendarVisualIndex
 import com.nexa.app.ui.theme.ColorUtils
 import com.nexa.app.ui.theme.LocalNexaGlass
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
@@ -156,6 +170,14 @@ fun TasksScreen(
 
     val expandedSubtasks = remember { mutableStateMapOf<String, Boolean>() }
     val expandedDayNotes = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedTasks = remember { mutableStateMapOf<String, Boolean>() }
+    var isAnchorsExpanded by remember { mutableStateOf(false) }
+    var isDailyNoteExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showMiniTracker by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 }
+    }
 
     val visualIndex = rememberCalendarVisualIndex(
         tasks = tasks,
@@ -281,7 +303,7 @@ fun TasksScreen(
                         showAddTask = true
                     },
                     containerColor = g.neonCyan,
-                    contentColor = Color(0xFF041320)
+                    contentColor = if (g.isDark) Color(0xFF041320) else Color.White
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Add Task")
                 }
@@ -293,16 +315,6 @@ fun TasksScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Daily Completion Tracker right on top
-            DailyCompletionTrackerCard(
-                label = if (selectedDate == activeLogicalDate) "Today's Completion · ${workspace.label}" else "$dateStr · ${workspace.label}",
-                completedTasks = trackerTasks.first,
-                totalTasks = trackerTasks.second,
-                goalsDone = goalsDoneCount,
-                goalsTotal = goals.size,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-
             CalendarStrip(
                 selectedDate = selectedDate,
                 activeLogicalDate = activeLogicalDate,
@@ -316,36 +328,37 @@ fun TasksScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 3.dp)
-                        .nexaGlassPanel(shape = RoundedCornerShape(10.dp), accentBorder = g.neonAmber)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                        .nexaGlassPanel(shape = RoundedCornerShape(8.dp), accentBorder = g.neonAmber)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = g.neonAmber, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = g.neonAmber, modifier = Modifier.size(12.dp))
                     Text(
-                        text = "Past day ($dateStr) locked after 08:00 AM · Daily Notes editable",
+                        text = "Locked ($dateStr) after 08:00 AM · Daily Notes editable",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
 
-            // Unified Top Filter Chips
+            // Unified Top Filter Chips (compact height)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (filter.isActive) {
                     FilterChip(
                         selected = false,
                         onClick = { onUpdateFilter { TaskFilterState() } },
-                        label = { Text("Clear") },
-                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        label = { Text("Clear", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 listOf("PENDING" to "Pending", "DONE" to "Done", "ROLLED" to "Rolled Over", "PINNED" to "Pinned").forEach { (k, lbl) ->
@@ -354,18 +367,21 @@ fun TasksScreen(
                         onClick = {
                             onUpdateFilter { it.copy(statusFilter = if (it.statusFilter == k) "ALL" else k) }
                         },
-                        label = { Text(lbl) }
+                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 FilterChip(
                     selected = filter.bothWorkspaces,
                     onClick = { onUpdateFilter { it.copy(bothWorkspaces = !it.bothWorkspaces) } },
-                    label = { Text("Both Workspaces") }
+                    label = { Text("Both", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.height(30.dp)
                 )
                 FilterChip(
                     selected = filter.allDates,
                     onClick = { onUpdateFilter { it.copy(allDates = !it.allDates) } },
-                    label = { Text("All Dates") }
+                    label = { Text("All Dates", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.height(30.dp)
                 )
                 listOf("DAILY" to "Daily", "FREQUENT" to "Frequent", "MULTI_DAY" to "Multi-Day", "UNSCHEDULED" to "Unscheduled").forEach { (k, lbl) ->
                     FilterChip(
@@ -373,7 +389,8 @@ fun TasksScreen(
                         onClick = {
                             onUpdateFilter { it.copy(typeFilter = if (it.typeFilter == k) null else k) }
                         },
-                        label = { Text(lbl) }
+                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 Urgency.entries.forEach { u ->
@@ -382,7 +399,8 @@ fun TasksScreen(
                         onClick = {
                             onUpdateFilter { it.copy(urgencyFilter = if (it.urgencyFilter == u.name) null else u.name) }
                         },
-                        label = { Text(u.label) }
+                        label = { Text(u.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 categories.forEach { cat ->
@@ -391,110 +409,80 @@ fun TasksScreen(
                         onClick = {
                             onUpdateFilter { it.copy(categoryIdFilter = if (it.categoryIdFilter == cat.id) null else cat.id) }
                         },
-                        label = { Text(cat.name) }
+                        label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 OutlinedButton(
                     onClick = { showCategoryManager = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.height(30.dp)
                 ) {
-                    Icon(Icons.Default.Category, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.Category, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(3.dp))
                     Text("Categories", style = MaterialTheme.typography.labelSmall)
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(if (settings.isCompactDensity) 6.dp else 10.dp)
-            ) {
-                // Pinned Semi-Transparent Unscheduled Section
-                if (unscheduledTasks.isNotEmpty() && (filter.typeFilter == null || filter.typeFilter == "UNSCHEDULED")) {
-                    item(key = "unscheduled_panel") {
-                        val unschedAccent = ColorUtils.parseHex(settings.unscheduledColorHex, Color(0xFFF59E0B))
-                        Surface(
-                            color = unschedAccent.copy(alpha = settings.unscheduledOpacity),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, unschedAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Unscheduled (${unscheduledTasks.size}) · Excluded from 12 AM alerts",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = unschedAccent
-                                )
-                                unscheduledTasks.forEach { ut ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "• ${ut.title}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (!isReadOnly) {
-                                            TextButton(onClick = { schedulingTask = ut }) {
-                                                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Schedule")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (settings.isCompactDensity) 4.dp else 6.dp)
+                ) {
+                    // Full Daily Completion Tracker scrolls cleanly with the list (zero bounce/jitter)
+                    item(key = "daily_tracker") {
+                        DailyCompletionTrackerCard(
+                            label = if (selectedDate == activeLogicalDate) "Today · ${workspace.label}" else "$dateStr · ${workspace.label}",
+                            completedTasks = trackerTasks.first,
+                            totalTasks = trackerTasks.second,
+                            goalsDone = goalsDoneCount,
+                            goalsTotal = goals.size,
+                            minimized = false
+                        )
                     }
-                }
 
-                // Flexible Daily Anchors (Personal)
-                if (workspace == Workspace.PERSONAL) {
-                    item(key = "daily_anchors") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .nexaGlassPanel(shape = RoundedCornerShape(16.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Daily Anchors", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                    if (!isReadOnly) {
-                                        TextButton(onClick = { showAddAnchor = true }) {
-                                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Log Anchor")
-                                        }
-                                    }
-                                }
-                                if (dayAnchors.isEmpty()) {
+                    // Pinned Semi-Transparent Unscheduled Section
+                    if (unscheduledTasks.isNotEmpty() && (filter.typeFilter == null || filter.typeFilter == "UNSCHEDULED")) {
+                        item(key = "unscheduled_panel") {
+                            val unschedAccent = ColorUtils.parseHex(settings.unscheduledColorHex, Color(0xFFF59E0B))
+                            Surface(
+                                color = unschedAccent.copy(alpha = settings.unscheduledOpacity),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, unschedAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        "No flexible timestamps logged for $dateStr.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "Unscheduled (${unscheduledTasks.size}) · Excluded from 12 AM alerts",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = unschedAccent
                                     )
-                                } else {
-                                    dayAnchors.forEach { anchor ->
+                                    unscheduledTasks.forEach { ut ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text("${anchor.label}: ${anchor.timeText}", style = MaterialTheme.typography.bodySmall)
+                                            Text(
+                                                text = "• ${ut.title}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             if (!isReadOnly) {
-                                                IconButton(
-                                                    onClick = { onDeleteAnchor(anchor.id) },
-                                                    modifier = Modifier.size(24.dp)
+                                                TextButton(
+                                                    onClick = { schedulingTask = ut },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    modifier = Modifier.height(26.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "Delete Anchor", modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(12.dp))
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text("Schedule", style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         }
@@ -503,86 +491,215 @@ fun TasksScreen(
                             }
                         }
                     }
-                }
 
-                if (scheduledUiModels.isEmpty()) {
-                    item(key = "empty_tasks") {
+                    // Collapsible Flexible Daily Anchors (Personal)
+                    if (workspace == Workspace.PERSONAL) {
+                        item(key = "daily_anchors") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(tween(180))
+                                    .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { isAnchorsExpanded = !isAnchorsExpanded },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Daily Anchors (${dayAnchors.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (!isReadOnly) {
+                                                TextButton(
+                                                    onClick = { showAddAnchor = true },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                                    modifier = Modifier.height(26.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(13.dp))
+                                                    Spacer(Modifier.width(2.dp))
+                                                    Text("Log", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                            Icon(
+                                                imageVector = if (isAnchorsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                                contentDescription = if (isAnchorsExpanded) "Collapse anchors" else "Expand anchors",
+                                                tint = g.subtleText,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    AnimatedVisibility(visible = isAnchorsExpanded) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            if (dayAnchors.isEmpty()) {
+                                                Text(
+                                                    "No flexible timestamps logged for $dateStr.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            } else {
+                                                dayAnchors.forEach { anchor ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("${anchor.label}: ${anchor.timeText}", style = MaterialTheme.typography.bodySmall)
+                                                        if (!isReadOnly) {
+                                                            IconButton(
+                                                                onClick = { onDeleteAnchor(anchor.id) },
+                                                                modifier = Modifier.size(22.dp)
+                                                            ) {
+                                                                Icon(Icons.Default.Delete, contentDescription = "Delete Anchor", modifier = Modifier.size(13.dp))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (scheduledUiModels.isEmpty()) {
+                        item(key = "empty_tasks") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No tasks scheduled for $dateStr.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(scheduledUiModels, key = { it.entity.id }) { ui ->
+                            TaskCard(
+                                ui = ui,
+                                dateStr = dateStr,
+                                isReadOnly = isReadOnly,
+                                settings = settings,
+                                isCardExpanded = expandedTasks[ui.entity.id] == true,
+                                isSubtasksExpanded = expandedSubtasks[ui.entity.id] == true,
+                                isDayNoteExpanded = expandedDayNotes[ui.entity.id] == true,
+                                onToggleCardExpanded = {
+                                    expandedTasks[ui.entity.id] = !(expandedTasks[ui.entity.id] ?: false)
+                                },
+                                onToggleSubtasksExpanded = {
+                                    expandedSubtasks[ui.entity.id] = !(expandedSubtasks[ui.entity.id] ?: false)
+                                },
+                                onToggleDayNoteExpanded = {
+                                    expandedDayNotes[ui.entity.id] = !(expandedDayNotes[ui.entity.id] ?: false)
+                                },
+                                onToggleComplete = { checked ->
+                                    onToggleTaskCompletion(ui.entity, dateStr, checked)
+                                },
+                                onToggleSubtask = { sub ->
+                                    onToggleSubtask(ui.entity, sub, dateStr)
+                                },
+                                onUpdateSubtasksList = { list, desc ->
+                                    onUpdateSubtasksList(ui.entity.id, list, desc)
+                                },
+                                onTogglePin = { onTogglePin(ui.entity) },
+                                onLongClickColor = { colorPickerTask = ui.entity },
+                                onEdit = {
+                                    editingTask = ui.entity
+                                    showAddTask = true
+                                },
+                                onDelay = { delayingTask = ui.entity },
+                                onShowHistory = { historyTask = ui.entity },
+                                onDelete = { onDeleteTask(ui.entity, dateStr) },
+                                onUpdateDayNote = { txt -> onUpdateTaskDayNote(ui.entity.id, dateStr, txt) }
+                            )
+                        }
+                    }
+
+                    // Bottom Collapsible Daily Notes Card (always editable, even on past read-only days!)
+                    item(key = "daily_notes_card") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 28.dp),
-                            contentAlignment = Alignment.Center
+                                .animateContentSize(tween(180))
+                                .nexaGlassPanel(shape = RoundedCornerShape(14.dp), strong = true)
                         ) {
-                            Text(
-                                text = "No tasks scheduled for $dateStr.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { isDailyNoteExpanded = !isDailyNoteExpanded },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Daily Notes · $dateStr (${workspace.label})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (!isDailyNoteExpanded) {
+                                            Text(
+                                                text = if (dailyNoteDraft.isNotBlank()) dailyNoteDraft else "Tap to add reflections (editable anytime)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (dailyNoteDraft.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant else g.subtleText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = if (isDailyNoteExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isDailyNoteExpanded) "Collapse daily note" else "Expand daily note",
+                                        tint = g.subtleText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = isDailyNoteExpanded) {
+                                    OutlinedTextField(
+                                        value = dailyNoteDraft,
+                                        onValueChange = { txt ->
+                                            dailyNoteDraft = txt
+                                            onUpdateDailyNote(dateStr, workspace, txt)
+                                        },
+                                        label = { Text("Reflections, context & log (editable anytime)") },
+                                        minLines = 3,
+                                        maxLines = 8,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
-                    }
-                } else {
-                    items(scheduledUiModels, key = { it.entity.id }) { ui ->
-                        TaskCard(
-                            ui = ui,
-                            dateStr = dateStr,
-                            isReadOnly = isReadOnly,
-                            settings = settings,
-                            isSubtasksExpanded = expandedSubtasks[ui.entity.id] == true,
-                            isDayNoteExpanded = expandedDayNotes[ui.entity.id] == true,
-                            onToggleSubtasksExpanded = {
-                                expandedSubtasks[ui.entity.id] = !(expandedSubtasks[ui.entity.id] ?: false)
-                            },
-                            onToggleDayNoteExpanded = {
-                                expandedDayNotes[ui.entity.id] = !(expandedDayNotes[ui.entity.id] ?: false)
-                            },
-                            onToggleComplete = { checked ->
-                                onToggleTaskCompletion(ui.entity, dateStr, checked)
-                            },
-                            onToggleSubtask = { sub ->
-                                onToggleSubtask(ui.entity, sub, dateStr)
-                            },
-                            onUpdateSubtasksList = { list, desc ->
-                                onUpdateSubtasksList(ui.entity.id, list, desc)
-                            },
-                            onTogglePin = { onTogglePin(ui.entity) },
-                            onLongClickColor = { colorPickerTask = ui.entity },
-                            onEdit = {
-                                editingTask = ui.entity
-                                showAddTask = true
-                            },
-                            onDelay = { delayingTask = ui.entity },
-                            onShowHistory = { historyTask = ui.entity },
-                            onDelete = { onDeleteTask(ui.entity, dateStr) },
-                            onUpdateDayNote = { txt -> onUpdateTaskDayNote(ui.entity.id, dateStr, txt) }
-                        )
                     }
                 }
 
-                // Bottom Daily Notes Card (always editable, even on past read-only days!)
-                item(key = "daily_notes_card") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Daily Notes · $dateStr (${workspace.label})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            OutlinedTextField(
-                                value = dailyNoteDraft,
-                                onValueChange = { txt ->
-                                    dailyNoteDraft = txt
-                                    onUpdateDailyNote(dateStr, workspace, txt)
-                                },
-                                label = { Text("Reflections, context & log (editable anytime)") },
-                                minLines = 3,
-                                maxLines = 8,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                // Floating minimized completion pill overlaid only after scrolling past the full tracker
+                AnimatedVisibility(
+                    visible = showMiniTracker,
+                    enter = slideInVertically(initialOffsetY = { -it }, animationSpec = tween(200)) + fadeIn(tween(180)),
+                    exit = slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(160)) + fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    DailyCompletionTrackerCard(
+                        label = if (selectedDate == activeLogicalDate) "Today · ${workspace.label}" else "$dateStr · ${workspace.label}",
+                        completedTasks = trackerTasks.first,
+                        totalTasks = trackerTasks.second,
+                        goalsDone = goalsDoneCount,
+                        goalsTotal = goals.size,
+                        minimized = true,
+                        onExpandClick = { scope.launch { listState.animateScrollToItem(0) } }
+                    )
                 }
             }
         }
@@ -733,8 +850,10 @@ private fun TaskCard(
     dateStr: String,
     isReadOnly: Boolean,
     settings: NexaSettings,
+    isCardExpanded: Boolean,
     isSubtasksExpanded: Boolean,
     isDayNoteExpanded: Boolean,
+    onToggleCardExpanded: () -> Unit,
     onToggleSubtasksExpanded: () -> Unit,
     onToggleDayNoteExpanded: () -> Unit,
     onToggleComplete: (Boolean) -> Unit,
@@ -795,19 +914,21 @@ private fun TaskCard(
     val cardModifier = if (useGlassDefault) {
         Modifier
             .fillMaxWidth()
-            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), accentBorder = accentBorder)
+            .animateContentSize(tween(180))
+            .nexaGlassPanel(shape = RoundedCornerShape(14.dp), accentBorder = accentBorder)
             .combinedClickable(
-                onClick = {},
+                onClick = onToggleCardExpanded,
                 onLongClick = { if (!isReadOnly) onLongClickColor() }
             )
     } else {
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .animateContentSize(tween(180))
+            .clip(RoundedCornerShape(14.dp))
             .background(cardBg)
-            .border(1.dp, accentBorder ?: Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            .border(1.dp, accentBorder ?: Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
             .combinedClickable(
-                onClick = {},
+                onClick = onToggleCardExpanded,
                 onLongClick = { if (!isReadOnly) onLongClickColor() }
             )
     }
@@ -818,8 +939,8 @@ private fun TaskCard(
         contentColor = contentColor
     ) {
         Column(
-            modifier = Modifier.padding(if (settings.isCompactDensity) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (settings.isCompactDensity) 5.dp else 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -828,18 +949,22 @@ private fun TaskCard(
                 TriStateCheckbox(
                     state = triState,
                     enabled = !isReadOnly,
-                    onClick = { if (!isReadOnly) onToggleComplete(!ui.isCompletedOnDate) }
+                    onClick = { if (!isReadOnly) onToggleComplete(!ui.isCompletedOnDate) },
+                    modifier = Modifier.size(30.dp)
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = ui.entity.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = if (isCardExpanded) 4 else 1,
+                        overflow = TextOverflow.Ellipsis,
                         textDecoration = if (ui.isCompletedOnDate) TextDecoration.LineThrough else TextDecoration.None
                     )
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         val typeLabel = when (ui.entity.taskType) {
                             "FREQUENT" -> "Every ${ui.entity.recurrenceCycleDays ?: 2}d"
@@ -864,63 +989,78 @@ private fun TaskCard(
                         }
                         val due = ui.entity.deadlineTime
                         if (!due.isNullOrBlank()) {
-                            SmallTag("Due $due", Color(0xFFF59E0B))
+                            SmallTag("Due $due", g.neonAmber)
                         }
                         if (ui.entity.isRolledOver) {
-                            val from = ui.entity.originalDate?.let { " from $it" }.orEmpty()
-                            SmallTag("Rolled Over$from", rolloverColor)
+                            val from = ui.entity.originalDate?.let { " $it" }.orEmpty()
+                            SmallTag("Rolled$from", rolloverColor)
                         }
-                        if (ui.entity.delayCount > 0 && !ui.entity.delayReason.isNullOrBlank()) {
-                            SmallTag("Delayed ×${ui.entity.delayCount}: ${ui.entity.delayReason}", Color(0xFFFCA5A5))
+                        if (ui.entity.delayCount > 0) {
+                            val reason = ui.entity.delayReason?.takeIf { isCardExpanded && it.isNotBlank() }?.let { ": $it" }.orEmpty()
+                            SmallTag("Delayed ×${ui.entity.delayCount}$reason", Color(0xFFFCA5A5))
                         }
-                        if (ui.isPartiallyCompleted) {
-                            SmallTag("${ui.completedSubtasksCount}/${ui.subtasks.size} completed", contentColor)
+                        if (ui.subtasks.isNotEmpty()) {
+                            Surface(
+                                color = g.neonCyan.copy(alpha = if (g.isDark) 0.16f else 0.12f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .border(0.5.dp, g.neonCyan.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .clickable { onToggleSubtasksExpanded() }
+                            ) {
+                                Text(
+                                    text = "${if (isSubtasksExpanded) "−" else "+"} Sub ${ui.completedSubtasksCount}/${ui.subtasks.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (customBg != null) contentColor else g.neonCyan,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
                         }
-                    }
-                    if (!isDayNoteExpanded && ui.dayNote.isNotBlank()) {
-                        Text(
-                            text = "Note: ${ui.dayNote}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = contentColor.copy(alpha = 0.8f),
-                            maxLines = 2,
-                            modifier = Modifier
-                                .padding(top = 4.dp)
-                                .clickable { onToggleDayNoteExpanded() }
-                        )
+                        if (ui.dayNote.isNotBlank()) {
+                            Surface(
+                                color = g.neonIndigo.copy(alpha = if (g.isDark) 0.18f else 0.12f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier
+                                    .border(0.5.dp, g.neonIndigo.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .clickable { onToggleDayNoteExpanded() }
+                            ) {
+                                Text(
+                                    text = "Note •",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (customBg != null) contentColor else g.neonIndigo,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                     }
                 }
-                if (!isReadOnly) {
-                    IconButton(onClick = onTogglePin, modifier = Modifier.size(30.dp)) {
+                if (!isReadOnly && ui.entity.isPinned) {
+                    IconButton(onClick = onTogglePin, modifier = Modifier.size(26.dp)) {
                         Icon(
                             Icons.Default.PushPin,
-                            contentDescription = "Pin",
-                            tint = if (ui.entity.isPinned) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.5f),
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Unpin",
+                            tint = if (customBg != null) contentColor else g.neonCyan,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
+                Icon(
+                    imageVector = if (isCardExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (isCardExpanded) "Collapse task" else "Expand task",
+                    tint = contentColor.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
-            // Collapsible Subtasks
+            // Collapsible Subtasks (toggled via Sub X/Y chip)
             if (ui.subtasks.isNotEmpty()) {
-                if (!isSubtasksExpanded) {
-                    OutlinedButton(
-                        onClick = onToggleSubtasksExpanded,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            "+ Subtasks (${ui.completedSubtasksCount}/${ui.subtasks.size})",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                } else {
+                AnimatedVisibility(visible = isSubtasksExpanded) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(contentColor.copy(alpha = 0.06f))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -929,11 +1069,11 @@ private fun TaskCard(
                         ) {
                             Text(
                                 "Subtasks (${ui.completedSubtasksCount}/${ui.subtasks.size})",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            IconButton(onClick = onToggleSubtasksExpanded, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Remove, contentDescription = "Collapse subtasks", modifier = Modifier.size(16.dp))
+                            IconButton(onClick = onToggleSubtasksExpanded, modifier = Modifier.size(22.dp)) {
+                                Icon(Icons.Default.Remove, contentDescription = "Collapse subtasks", modifier = Modifier.size(14.dp))
                             }
                         }
                         ui.subtasks.forEachIndexed { idx, sub ->
@@ -945,9 +1085,9 @@ private fun TaskCard(
                                     checked = sub.isCompleted,
                                     enabled = !isReadOnly,
                                     onCheckedChange = { if (!isReadOnly) onToggleSubtask(sub) },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                                 if (editingSubtaskId == sub.id) {
                                     OutlinedTextField(
                                         value = editingSubtaskText,
@@ -986,9 +1126,9 @@ private fun TaskCard(
                                             mutable.add(idx - 1, moved)
                                             onUpdateSubtasksList(mutable, "Reordered subtask")
                                         },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     ) {
-                                        Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(13.dp))
                                     }
                                     IconButton(
                                         enabled = idx < ui.subtasks.lastIndex,
@@ -998,9 +1138,9 @@ private fun TaskCard(
                                             mutable.add(idx + 1, moved)
                                             onUpdateSubtasksList(mutable, "Reordered subtask")
                                         },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(22.dp)
                                     ) {
-                                        Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(13.dp))
                                     }
                                 }
                             }
@@ -1009,7 +1149,8 @@ private fun TaskCard(
                 }
             }
 
-            if (isDayNoteExpanded) {
+            // Day Note Editor (only visible when user taps Note • or Day Note action)
+            AnimatedVisibility(visible = isDayNoteExpanded) {
                 OutlinedTextField(
                     value = dayNoteDraft,
                     onValueChange = { txt ->
@@ -1025,37 +1166,65 @@ private fun TaskCard(
                 )
             }
 
-            // Action row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                TextButton(onClick = onToggleDayNoteExpanded) {
-                    Text(if (ui.dayNote.isNotBlank()) "Day Note •" else "Day Note", color = contentColor)
-                }
-                TextButton(onClick = onShowHistory) {
-                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-                    Spacer(Modifier.width(3.dp))
-                    Text("History", color = contentColor)
-                }
-                if (!isReadOnly) {
-                    TextButton(onClick = onLongClickColor) {
-                        Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-                        Spacer(Modifier.width(3.dp))
-                        Text("Color", color = contentColor)
+            // Action row hidden until user clicks the task card
+            AnimatedVisibility(visible = isCardExpanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onToggleDayNoteExpanded,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text(if (ui.dayNote.isNotBlank()) "Day Note •" else "Day Note", style = MaterialTheme.typography.labelSmall, color = contentColor)
                     }
-                    TextButton(onClick = onDelay) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-                        Spacer(Modifier.width(3.dp))
-                        Text("Delay", color = contentColor)
+                    TextButton(
+                        onClick = onShowHistory,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(13.dp), tint = contentColor)
+                        Spacer(Modifier.width(2.dp))
+                        Text("History", style = MaterialTheme.typography.labelSmall, color = contentColor)
                     }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = contentColor)
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = contentColor)
+                    if (!isReadOnly) {
+                        TextButton(
+                            onClick = onTogglePin,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(13.dp), tint = contentColor)
+                            Spacer(Modifier.width(2.dp))
+                            Text(if (ui.entity.isPinned) "Unpin" else "Pin", style = MaterialTheme.typography.labelSmall, color = contentColor)
+                        }
+                        TextButton(
+                            onClick = onLongClickColor,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(13.dp), tint = contentColor)
+                            Spacer(Modifier.width(2.dp))
+                            Text("Color", style = MaterialTheme.typography.labelSmall, color = contentColor)
+                        }
+                        TextButton(
+                            onClick = onDelay,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(13.dp), tint = contentColor)
+                            Spacer(Modifier.width(2.dp))
+                            Text("Delay", style = MaterialTheme.typography.labelSmall, color = contentColor)
+                        }
+                        IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = contentColor, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = contentColor, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -1065,15 +1234,18 @@ private fun TaskCard(
 
 @Composable
 private fun SmallTag(text: String, color: Color) {
+    val g = LocalNexaGlass.current
     Surface(
-        color = color.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(6.dp)
+        color = color.copy(alpha = if (g.isDark) 0.16f else 0.12f),
+        shape = RoundedCornerShape(5.dp),
+        modifier = Modifier.border(0.5.dp, color.copy(alpha = if (g.isDark) 0.34f else 0.24f), RoundedCornerShape(5.dp))
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
         )
     }
 }

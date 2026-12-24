@@ -41,23 +41,23 @@ val LocalNexaGlass = staticCompositionLocalOf {
 
 private val DarkGlassTokens = NexaGlassTokens(
     isDark = true,
-    baseBackground = Color(0xFF060A13),
-    ambientTopLeft = Color(0xFF0E3A5C),
-    ambientMidRight = Color(0xFF21184A),
-    ambientBottomLeft = Color(0xFF0A3238),
-    glassSurface = Color(0x9E0F172A),
-    glassSurfaceStrong = Color(0xC9111B30),
-    glassHighlightTop = Color(0x1FFFFFFF),
-    glassHighlightBottom = Color(0x05FFFFFF),
-    glassBorderTop = Color(0x3D7DD3FC),
-    glassBorderBottom = Color(0x1AFFFFFF),
-    dockSurface = Color(0xBF0B1222),
+    baseBackground = Color(0xFF05070D),
+    ambientTopLeft = Color(0xFF0B2F4D),
+    ambientMidRight = Color(0xFF19123B),
+    ambientBottomLeft = Color(0xFF07282E),
+    glassSurface = Color(0xCC0D1422),
+    glassSurfaceStrong = Color(0xE60F172A),
+    glassHighlightTop = Color(0x0EFFFFFF),
+    glassHighlightBottom = Color(0x02FFFFFF),
+    glassBorderTop = Color(0x3838BDF8),
+    glassBorderBottom = Color(0x16FFFFFF),
+    dockSurface = Color(0xEB0A101D),
     neonCyan = Color(0xFF38BDF8),
     neonIndigo = Color(0xFF818CF8),
     neonMint = Color(0xFF34D399),
     neonAmber = Color(0xFFFBBF24),
     neonCoral = Color(0xFFFB7185),
-    subtleText = Color(0xFF9FB0CA)
+    subtleText = Color(0xFF94A3B8)
 )
 
 private val LightGlassTokens = NexaGlassTokens(
@@ -66,13 +66,13 @@ private val LightGlassTokens = NexaGlassTokens(
     ambientTopLeft = Color(0xFFBFDBFE),
     ambientMidRight = Color(0xFFD9D6FE),
     ambientBottomLeft = Color(0xFFCCFBF1),
-    glassSurface = Color(0xB8FFFFFF),
-    glassSurfaceStrong = Color(0xDBFFFFFF),
+    glassSurface = Color(0xC2FFFFFF),
+    glassSurfaceStrong = Color(0xE3FFFFFF),
     glassHighlightTop = Color(0xE6FFFFFF),
     glassHighlightBottom = Color(0x66FFFFFF),
     glassBorderTop = Color(0xFFFFFFFF),
     glassBorderBottom = Color(0x4764748B),
-    dockSurface = Color(0xCCF8FAFC),
+    dockSurface = Color(0xDCF8FAFC),
     neonCyan = Color(0xFF0284C7),
     neonIndigo = Color(0xFF4F46E5),
     neonMint = Color(0xFF059669),
@@ -83,21 +83,27 @@ private val LightGlassTokens = NexaGlassTokens(
 
 private val NexaDarkColorScheme = darkColorScheme(
     primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF041320),
-    primaryContainer = Color(0xFF132C4A),
-    onPrimaryContainer = Color(0xFFD6F1FF),
+    onPrimary = Color(0xFF03111E),
+    primaryContainer = Color(0xFF102A43),
+    onPrimaryContainer = Color(0xFFD8F3FF),
     secondary = Color(0xFF818CF8),
-    onSecondary = Color(0xFF0B0E2E),
-    secondaryContainer = Color(0xFF1F244D),
+    onSecondary = Color(0xFF0A0D2B),
+    secondaryContainer = Color(0xFF1C2047),
     onSecondaryContainer = Color(0xFFE0E7FF),
     tertiary = Color(0xFF34D399),
-    background = Color(0xFF060A13),
-    onBackground = Color(0xFFEAF0FA),
-    surface = Color(0xFF0F172A),
-    onSurface = Color(0xFFEAF0FA),
-    surfaceVariant = Color(0xFF19243C),
-    onSurfaceVariant = Color(0xFF9FB0CA),
-    outline = Color(0xFF2B3B5C),
+    background = Color(0xFF05070D),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0D1422),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF162033),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceContainerLowest = Color(0xFF05070D),
+    surfaceContainerLow = Color(0xFF0A101C),
+    surfaceContainer = Color(0xFF0E1626),
+    surfaceContainerHigh = Color(0xFF131D30),
+    surfaceContainerHighest = Color(0xFF1A263D),
+    outline = Color(0xFF283752),
+    outlineVariant = Color(0xFF1E2A40),
     error = Color(0xFFFB7185)
 )
 
@@ -117,40 +123,54 @@ private val NexaLightColorScheme = lightColorScheme(
     onSurface = Color(0xFF0F172A),
     surfaceVariant = Color(0xFFDDE6F4),
     onSurfaceVariant = Color(0xFF475569),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF4F7FC),
+    surfaceContainer = Color(0xFFEDF2FA),
+    surfaceContainerHigh = Color(0xFFE5ECF7),
+    surfaceContainerHighest = Color(0xFFDCE5F3),
     outline = Color(0xFF94A3B8),
+    outlineVariant = Color(0xFFCBD5E1),
     error = Color(0xFFE11D48)
 )
 
 private val NexaTypography = Typography(
     titleLarge = TextStyle(
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
+        fontSize = 19.sp,
+        lineHeight = 24.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.6.sp
+        letterSpacing = 0.5.sp
     ),
     titleMedium = TextStyle(
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.25.sp
-    ),
-    titleSmall = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 19.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.15.sp
-    ),
-    labelLarge = TextStyle(
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.2.sp
     ),
+    titleSmall = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.1.sp
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp
+    ),
+    bodySmall = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelLarge = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.15.sp
+    ),
     labelSmall = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.2.sp
     )
 )
 

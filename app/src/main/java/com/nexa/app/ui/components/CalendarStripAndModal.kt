@@ -141,14 +141,14 @@ fun CalendarStrip(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LazyRow(
             state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             items(dates, key = { it.toString() }) { date ->
                 val visuals = visualIndex(date)
@@ -165,8 +165,8 @@ fun CalendarStrip(
                 )
             }
         }
-        IconButton(onClick = onOpenFullCalendar) {
-            Icon(Icons.Default.CalendarMonth, contentDescription = "Full Calendar")
+        IconButton(onClick = onOpenFullCalendar, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.CalendarMonth, contentDescription = "Full Calendar", modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -202,21 +202,22 @@ private fun CalendarDayCell(
     val borderColor = when {
         isSelected -> g.neonCyan
         isToday -> g.neonIndigo
+        visuals.hasDelayed -> g.neonCoral.copy(alpha = 0.65f)
         pinColor != null -> pinColor
         visuals.hasRolledOver -> rolloverColor
-        else -> g.glassBorderTop.copy(alpha = 0.45f)
+        else -> g.glassBorderTop.copy(alpha = 0.40f)
     }
 
     val textColor = if (visuals.hasDelayed) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = Modifier
-            .width(50.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .width(44.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
-            .border(if (isSelected) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .padding(vertical = 4.dp, horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -224,14 +225,14 @@ private fun CalendarDayCell(
                 text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(2),
                 style = MaterialTheme.typography.labelSmall,
                 color = textColor.copy(alpha = 0.75f),
-                fontSize = 10.sp
+                fontSize = 9.sp
             )
             if (isPastReadOnly) {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = "Read-only past day",
                     tint = textColor.copy(alpha = 0.6f),
-                    modifier = Modifier.size(9.dp)
+                    modifier = Modifier.size(8.dp)
                 )
             }
         }
@@ -242,8 +243,8 @@ private fun CalendarDayCell(
             color = textColor
         )
         Row(
-            modifier = Modifier.height(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.height(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (visuals.pinnedNotesCount > 0) {
@@ -301,7 +302,7 @@ fun FullCalendarBottomSheet(
             ) {
                 LegendChip("Note Pin", MaterialTheme.colorScheme.secondary)
                 LegendChip("Rolled Over", ColorUtils.parseHex(settings.rolloverColorHex, Color(0xFFFF6B00)))
-                LegendChip("Delayed", Color(0xFF1E293B))
+                LegendChip("Delayed", Color(0xFF475569))
                 LegendChip("Goal Due", Color(0xFFEF4444))
                 LegendChip("Leverage Day", Color(0xFFF59E0B))
                 LegendChip("Freq <7d", Color(0xFF38BDF8))

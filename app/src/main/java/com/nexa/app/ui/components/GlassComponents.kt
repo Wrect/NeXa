@@ -1,6 +1,8 @@
 package com.nexa.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -8,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,30 +97,30 @@ fun NexaAuroraBackdrop(
             val h = size.height
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(g.ambientTopLeft.copy(alpha = if (g.isDark) 0.72f else 0.65f), Color.Transparent),
-                    center = Offset(w * 0.14f, h * 0.08f),
-                    radius = w * 0.95f
+                    colors = listOf(g.ambientTopLeft.copy(alpha = if (g.isDark) 0.42f else 0.62f), Color.Transparent),
+                    center = Offset(w * 0.12f, h * 0.06f),
+                    radius = w * 0.90f
                 ),
-                center = Offset(w * 0.14f, h * 0.08f),
-                radius = w * 0.95f
+                center = Offset(w * 0.12f, h * 0.06f),
+                radius = w * 0.90f
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(g.ambientMidRight.copy(alpha = if (g.isDark) 0.65f else 0.55f), Color.Transparent),
-                    center = Offset(w * 0.92f, h * 0.42f),
-                    radius = w * 0.85f
+                    colors = listOf(g.ambientMidRight.copy(alpha = if (g.isDark) 0.36f else 0.52f), Color.Transparent),
+                    center = Offset(w * 0.94f, h * 0.44f),
+                    radius = w * 0.80f
                 ),
-                center = Offset(w * 0.92f, h * 0.42f),
-                radius = w * 0.85f
+                center = Offset(w * 0.94f, h * 0.44f),
+                radius = w * 0.80f
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(g.ambientBottomLeft.copy(alpha = if (g.isDark) 0.58f else 0.50f), Color.Transparent),
-                    center = Offset(w * 0.22f, h * 0.92f),
-                    radius = w * 0.85f
+                    colors = listOf(g.ambientBottomLeft.copy(alpha = if (g.isDark) 0.32f else 0.48f), Color.Transparent),
+                    center = Offset(w * 0.18f, h * 0.94f),
+                    radius = w * 0.80f
                 ),
-                center = Offset(w * 0.22f, h * 0.92f),
-                radius = w * 0.85f
+                center = Offset(w * 0.18f, h * 0.94f),
+                radius = w * 0.80f
             )
         },
         content = content
@@ -124,14 +128,14 @@ fun NexaAuroraBackdrop(
 }
 
 fun Modifier.nexaGlassPanel(
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     strong: Boolean = false,
     accentBorder: Color? = null
 ): Modifier = composed {
     val g = LocalNexaGlass.current
     val baseFill = if (strong) g.glassSurfaceStrong else g.glassSurface
-    val borderTop = accentBorder?.copy(alpha = if (g.isDark) 0.62f else 0.55f) ?: g.glassBorderTop
-    val borderBottom = accentBorder?.copy(alpha = if (g.isDark) 0.18f else 0.22f) ?: g.glassBorderBottom
+    val borderTop = accentBorder?.copy(alpha = if (g.isDark) 0.50f else 0.55f) ?: g.glassBorderTop
+    val borderBottom = accentBorder?.copy(alpha = if (g.isDark) 0.14f else 0.22f) ?: g.glassBorderBottom
 
     this
         .clip(shape)
@@ -159,6 +163,8 @@ fun DailyCompletionTrackerCard(
     totalTasks: Int,
     goalsDone: Int,
     goalsTotal: Int,
+    minimized: Boolean = false,
+    onExpandClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val g = LocalNexaGlass.current
@@ -166,17 +172,17 @@ fun DailyCompletionTrackerCard(
     val pct = (ratio * 100f).roundToInt()
     val animatedRatio by animateFloatAsState(
         targetValue = ratio,
-        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
         label = "daily_completion_arc"
     )
     val goalPct = if (goalsTotal > 0) ((goalsDone.toFloat() / goalsTotal.toFloat()) * 100f).roundToInt() else 0
 
     val statusText = when {
-        totalTasks == 0 -> "OPEN DAY"
-        pct == 100 -> "ALL CLEAR"
+        totalTasks == 0 -> "OPEN"
+        pct == 100 -> "CLEAR"
         pct >= 70 -> "LOCKED IN"
         pct >= 35 -> "IN FLOW"
-        else -> "START STRONG"
+        else -> "START"
     }
     val statusColor = when {
         totalTasks == 0 -> g.subtleText
@@ -189,157 +195,229 @@ fun DailyCompletionTrackerCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
             .nexaGlassPanel(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(if (minimized) 12.dp else 16.dp),
                 strong = true,
                 accentBorder = statusColor
             )
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Futuristic glowing arc percentage ring
-            Box(
-                modifier = Modifier.size(72.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.size(72.dp)) {
-                    val strokeW = 7.dp.toPx()
-                    val glowW = 13.dp.toPx()
-                    val inset = glowW / 2f
-                    val arcSize = Size(size.width - glowW, size.height - glowW)
-                    val topLeft = Offset(inset, inset)
-
-                    drawArc(
-                        color = if (g.isDark) Color(0x33FFFFFF) else Color(0x280F172A),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                    if (animatedRatio > 0.005f) {
-                        val sweep = 360f * animatedRatio
-                        val grad = Brush.sweepGradient(
-                            colors = listOf(g.neonCyan, g.neonIndigo, g.neonMint, g.neonCyan)
-                        )
-                        drawArc(
-                            color = statusColor.copy(alpha = 0.24f),
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = glowW, cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            brush = grad,
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                        )
-                    }
+            .then(
+                if (minimized && onExpandClick != null) {
+                    Modifier.clickable { onExpandClick() }
+                } else {
+                    Modifier
                 }
-                Text(
-                    text = "$pct%",
-                    style = TextStyle(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
+            )
+            .padding(
+                horizontal = if (minimized) 10.dp else 11.dp,
+                vertical = if (minimized) 6.dp else 8.dp
+            )
+    ) {
+        AnimatedContent(
+            targetState = minimized,
+            transitionSpec = {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+            },
+            label = "tracker_collapse"
+        ) { isMin ->
+            if (isMin) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Mini 22dp glowing arc
+                    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        Canvas(modifier = Modifier.size(22.dp)) {
+                            val sw = 3.dp.toPx()
+                            val inset = sw / 2f
+                            val sz = Size(size.width - sw, size.height - sw)
+                            drawArc(
+                                color = if (g.isDark) Color(0x2EFFFFFF) else Color(0x220F172A),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = sz,
+                                style = Stroke(width = sw, cap = StrokeCap.Round)
+                            )
+                            if (animatedRatio > 0.005f) {
+                                drawArc(
+                                    color = statusColor,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * animatedRatio,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = sz,
+                                    style = Stroke(width = sw, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = "$pct%",
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                            color = statusColor
+                        )
                     )
-                    Surface(
-                        color = statusColor.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.border(0.75.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    Text(
+                        text = "$completedTasks/$totalTasks done" + if (goalsTotal > 0) " · Goals $goalsDone/$goalsTotal" else "",
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = "Back to top",
+                        tint = g.subtleText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(50.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.size(50.dp)) {
+                            val strokeW = 5.dp.toPx()
+                            val glowW = 9.dp.toPx()
+                            val inset = glowW / 2f
+                            val arcSize = Size(size.width - glowW, size.height - glowW)
+                            val topLeft = Offset(inset, inset)
+
+                            drawArc(
+                                color = if (g.isDark) Color(0x28FFFFFF) else Color(0x220F172A),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                            if (animatedRatio > 0.005f) {
+                                val sweep = 360f * animatedRatio
+                                val grad = Brush.sweepGradient(
+                                    colors = listOf(g.neonCyan, g.neonIndigo, g.neonMint, g.neonCyan)
+                                )
+                                drawArc(
+                                    color = statusColor.copy(alpha = 0.22f),
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = glowW, cap = StrokeCap.Round)
+                                )
+                                drawArc(
+                                    brush = grad,
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "$pct%",
+                            style = TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = statusColor,
-                                modifier = Modifier.size(11.dp)
-                            )
                             Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusColor,
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                color = statusColor.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.border(0.75.dp, statusColor.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = statusColor,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            MiniMetricPill("Done $completedTasks/$totalTasks", g.neonCyan)
+                            MiniMetricPill(
+                                "Left ${(totalTasks - completedTasks).coerceAtLeast(0)}",
+                                if (totalTasks > 0 && completedTasks == totalTasks) g.neonMint else g.neonAmber
+                            )
+                            if (goalsTotal > 0) {
+                                MiniMetricPill("Goals $goalsDone/$goalsTotal ($goalPct%)", g.neonIndigo)
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (g.isDark) Color(0x22FFFFFF) else Color(0x1F0F172A))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction = animatedRatio)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(g.neonCyan, g.neonIndigo, g.neonMint)
+                                        )
+                                    )
                             )
                         }
                     }
-                }
-
-                // Sleek segmented glass readout pills
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    MiniMetricPill(
-                        text = "Tasks $completedTasks/$totalTasks",
-                        accent = g.neonCyan
-                    )
-                    MiniMetricPill(
-                        text = "Left ${(totalTasks - completedTasks).coerceAtLeast(0)}",
-                        accent = if (totalTasks > 0 && completedTasks == totalTasks) g.neonMint else g.neonAmber
-                    )
-                    if (goalsTotal > 0) {
-                        MiniMetricPill(
-                            text = "Goals $goalsDone/$goalsTotal ($goalPct%)",
-                            accent = g.neonIndigo
-                        )
-                    }
-                }
-
-                // Futuristic neon progress track for DAILY task completion (zero progress bars on goal cards)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (g.isDark) Color(0x28FFFFFF) else Color(0x1F0F172A))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction = animatedRatio)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(g.neonCyan, g.neonIndigo, g.neonMint)
-                                )
-                            )
-                    )
                 }
             }
         }
@@ -360,7 +438,7 @@ private fun MiniMetricPill(text: String, accent: Color) {
                 fontFeatureSettings = "tnum",
                 color = accent
             ),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
         )
     }
 }
@@ -378,12 +456,12 @@ fun SlidingAlertBanner(
         visible = alert != null,
         enter = slideInVertically(
             initialOffsetY = { -it },
-            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(260)),
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        ) + fadeIn(animationSpec = tween(220)),
         exit = slideOutVertically(
             targetOffsetY = { -it },
-            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-        ) + fadeOut(animationSpec = tween(200)),
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+        ) + fadeOut(animationSpec = tween(180)),
         modifier = modifier
     ) {
         if (alert != null) {
@@ -421,9 +499,9 @@ fun SlidingAlertBanner(
                             }
                         )
                     }
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
                     .nexaGlassPanel(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         strong = true,
                         accentBorder = accent
                     )
@@ -431,54 +509,38 @@ fun SlidingAlertBanner(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 0.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 0.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Glowing left status edge
                     Box(
                         modifier = Modifier
-                            .width(4.dp)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                            .width(3.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                             .background(accent)
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = alert.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = alert.message,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = g.subtleText,
-                            maxLines = 2
-                        )
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${alert.title} · ${alert.message}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
                     if (!alert.actionLabel.isNullOrBlank() && alert.onAction != null) {
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Surface(
                             color = accent.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(999.dp),
                             modifier = Modifier
-                                .border(0.75.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                .border(0.75.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                                 .clickable { alert.onAction?.invoke() }
                         ) {
                             Text(
@@ -486,16 +548,16 @@ fun SlidingAlertBanner(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Dismiss alert",
                             tint = g.subtleText,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(13.dp)
                         )
                     }
                 }

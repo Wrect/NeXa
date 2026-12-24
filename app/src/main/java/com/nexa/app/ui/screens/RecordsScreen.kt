@@ -1,5 +1,9 @@
 package com.nexa.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,16 +13,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,11 +72,13 @@ fun RecordsScreen(
     val wsDailyNotes = remember(dailyNotesList, workspace) {
         dailyNotesList.filter { it.workspace == workspace.name && it.content.isNotBlank() }
     }
+    val expandedNotes = remember { mutableStateMapOf<String, Boolean>() }
+    val g = LocalNexaGlass.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(10.dp, 6.dp, 10.dp, 20.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item(key = "header_stats") {
             Text(
@@ -74,18 +86,18 @@ fun RecordsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatCard("Tasks Tracked", wsTasks.size.toString(), Modifier.weight(1f))
                 StatCard("Check-Offs", checkOffs.toString(), Modifier.weight(1f))
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatCard("Rolled Over", rolledOverCount.toString(), Modifier.weight(1f))
                 StatCard("Audit Events", auditCount.toString(), Modifier.weight(1f))
@@ -96,17 +108,17 @@ fun RecordsScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .nexaGlassPanel(shape = RoundedCornerShape(18.dp)),
+                    .nexaGlassPanel(shape = RoundedCornerShape(14.dp)),
                 color = Color.Transparent
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Offline SQLite Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = onImportJson, modifier = Modifier.weight(1f)) {
-                            Text("Import JSON")
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Offline SQLite Backup", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onImportJson, modifier = Modifier.weight(1f).height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Import JSON", style = MaterialTheme.typography.labelSmall)
                         }
-                        Button(onClick = onExportJson, modifier = Modifier.weight(1f)) {
-                            Text("Export JSON")
+                        Button(onClick = onExportJson, modifier = Modifier.weight(1f).height(34.dp), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Export JSON", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -116,8 +128,9 @@ fun RecordsScreen(
         item(key = "daily_notes_header") {
             Text(
                 text = "Daily Notes History (${wsDailyNotes.size})",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
 
@@ -131,32 +144,60 @@ fun RecordsScreen(
             }
         } else {
             items(wsDailyNotes, key = { "${it.date}_${it.workspace}" }) { note ->
+                val noteKey = "${note.date}_${note.workspace}"
+                val isExpanded = expandedNotes[noteKey] == true
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .nexaGlassPanel(shape = RoundedCornerShape(16.dp)),
+                        .animateContentSize(tween(180))
+                        .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                        .clickable { expandedNotes[noteKey] = !isExpanded },
                     color = Color.Transparent
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(note.date, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = {
-                                val parsed = LogicalDayEngine.parseDateOrNull(note.date) ?: LocalDate.now()
-                                onOpenDay(parsed)
-                            }) {
-                                Text("Open Day")
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(note.date, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                if (!isExpanded) {
+                                    Text(
+                                        text = note.content,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = {
+                                        val parsed = LogicalDayEngine.parseDateOrNull(note.date) ?: LocalDate.now()
+                                        onOpenDay(parsed)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(26.dp)
+                                ) {
+                                    Text("Open Day", style = MaterialTheme.typography.labelSmall)
+                                }
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                    contentDescription = if (isExpanded) "Collapse note" else "Expand note",
+                                    tint = g.subtleText,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
-                        Text(
-                            text = note.content,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        AnimatedVisibility(visible = isExpanded) {
+                            Text(
+                                text = note.content,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -168,11 +209,11 @@ fun RecordsScreen(
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
     val g = LocalNexaGlass.current
     Surface(
-        modifier = modifier.nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true, accentBorder = g.neonCyan.copy(alpha = 0.5f)),
+        modifier = modifier.nexaGlassPanel(shape = RoundedCornerShape(14.dp), strong = true, accentBorder = g.neonCyan.copy(alpha = 0.45f)),
         color = Color.Transparent
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = g.neonCyan)
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = g.neonCyan)
             Text(label, style = MaterialTheme.typography.labelSmall, color = g.subtleText)
         }
     }

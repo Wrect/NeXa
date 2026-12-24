@@ -1,13 +1,22 @@
 package com.nexa.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nexa.app.data.db.CategoryEntity
 import com.nexa.app.data.db.GoalEntity
@@ -84,6 +98,7 @@ fun GoalsScreen(
     var showAddEdit by remember { mutableStateOf(false) }
     var editingGoal by remember { mutableStateOf<GoalUiModel?>(null) }
     var delayingGoal by remember { mutableStateOf<GoalEntity?>(null) }
+    val expandedGoals = remember { mutableStateMapOf<String, Boolean>() }
 
     val filtered = remember(goals, filter) {
         goals.filter { g ->
@@ -109,7 +124,7 @@ fun GoalsScreen(
                     showAddEdit = true
                 },
                 containerColor = g.neonCyan,
-                contentColor = Color(0xFF041320)
+                contentColor = if (g.isDark) Color(0xFF041320) else Color.White
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Goal")
             }
@@ -119,21 +134,23 @@ fun GoalsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 10.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (filter.isActive) {
                     FilterChip(
                         selected = false,
                         onClick = { onUpdateFilter { GoalFilterState() } },
-                        label = { Text("Clear") },
-                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        label = { Text("Clear", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 GoalTier.entries.forEach { tier ->
@@ -142,7 +159,8 @@ fun GoalsScreen(
                         onClick = {
                             onUpdateFilter { it.copy(tierFilter = if (it.tierFilter == tier) null else tier) }
                         },
-                        label = { Text(tier.label) }
+                        label = { Text(tier.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 listOf("ACTIVE" to "Active", "DONE" to "Done", "ROLLED" to "Rolled Over").forEach { (k, lbl) ->
@@ -151,7 +169,8 @@ fun GoalsScreen(
                         onClick = {
                             onUpdateFilter { it.copy(statusFilter = if (it.statusFilter == k) "ALL" else k) }
                         },
-                        label = { Text(lbl) }
+                        label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 categories.forEach { cat ->
@@ -160,7 +179,8 @@ fun GoalsScreen(
                         onClick = {
                             onUpdateFilter { it.copy(categoryIdFilter = if (it.categoryIdFilter == cat.id) null else cat.id) }
                         },
-                        label = { Text(cat.name) }
+                        label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
             }
@@ -169,13 +189,14 @@ fun GoalsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         "No goals yet. Tap + to create Short-Term, Mid-Term, or Long-Term goals.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     GoalTier.entries.forEach { tier ->
                         val section = filtered.filter { it.tier == tier }
@@ -183,15 +204,19 @@ fun GoalsScreen(
                             item(key = "header_${tier.name}") {
                                 Text(
                                     text = "${tier.label} (${section.size})",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = 6.dp)
+                                    color = g.neonCyan,
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
                             items(section, key = { it.entity.id }) { goalUi ->
                                 GoalCard(
                                     goalUi = goalUi,
+                                    isExpanded = expandedGoals[goalUi.entity.id] == true,
+                                    onToggleExpand = {
+                                        expandedGoals[goalUi.entity.id] = !(expandedGoals[goalUi.entity.id] ?: false)
+                                    },
                                     onToggleComplete = { onToggleGoalComplete(goalUi.entity) },
                                     onToggleMilestone = onToggleMilestone,
                                     onEdit = {
@@ -235,42 +260,53 @@ fun GoalsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalCard(
     goalUi: GoalUiModel,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onToggleComplete: () -> Unit,
     onToggleMilestone: (GoalMilestoneEntity) -> Unit,
     onEdit: () -> Unit,
     onDelay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val g = LocalNexaGlass.current
     val accent = ColorUtils.goalUrgencyColor(goalUi.urgencyStage)
     val badgeText = when (goalUi.urgencyStage) {
         GoalUrgencyStage.COMPLETED -> "Completed · On Track"
-        GoalUrgencyStage.RED -> if (goalUi.daysRemaining < 0) "Overdue (${-goalUi.daysRemaining}d)" else "Due Today"
+        GoalUrgencyStage.RED -> if (goalUi.daysRemaining < 0) "Overdue ${-goalUi.daysRemaining}d" else "Due Today"
         GoalUrgencyStage.ORANGE -> "${goalUi.daysRemaining}d left"
         GoalUrgencyStage.YELLOW -> "${goalUi.daysRemaining}d left"
         GoalUrgencyStage.GREEN -> "${goalUi.daysRemaining}d left"
     }
+    val doneMilestones = goalUi.milestones.count { it.isCompleted }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), accentBorder = accent.copy(alpha = 0.65f)),
+            .animateContentSize(tween(180))
+            .nexaGlassPanel(shape = RoundedCornerShape(14.dp), accentBorder = accent.copy(alpha = 0.65f))
+            .clickable(onClick = onToggleExpand),
         color = Color.Transparent
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
             Box(
                 modifier = Modifier
-                    .width(6.dp)
-                    .height(100.dp)
+                    .width(4.dp)
+                    .fillMaxHeight()
                     .background(accent)
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -280,84 +316,161 @@ private fun GoalCard(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Checkbox(
                             checked = goalUi.entity.isCompleted,
-                            onCheckedChange = { onToggleComplete() }
+                            onCheckedChange = { onToggleComplete() },
+                            modifier = Modifier.size(28.dp)
                         )
-                        Column {
+                        Spacer(Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = goalUi.entity.title,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = if (isExpanded) 4 else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textDecoration = if (goalUi.entity.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                             )
                             Text(
-                                text = "Target: ${goalUi.entity.targetDate} · ${goalUi.category?.name ?: "General"}",
+                                text = "${goalUi.entity.targetDate} · ${goalUi.category?.name ?: "General"}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    Surface(
-                        color = accent.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            color = accent,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Surface(
+                            color = accent.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                        ) {
+                            Text(
+                                text = badgeText,
+                                color = accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) "Collapse goal" else "Expand goal",
+                            tint = g.subtleText,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                if (goalUi.entity.notes.isNotBlank()) {
-                    Text(goalUi.entity.notes, style = MaterialTheme.typography.bodySmall)
+                // Tiny indicator chips when collapsed if extra details exist
+                if (!isExpanded && (goalUi.entity.notes.isNotBlank() || goalUi.milestones.isNotEmpty() || goalUi.entity.delayCount > 0 || goalUi.entity.isRolledOver)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(start = 32.dp)
+                    ) {
+                        if (goalUi.milestones.isNotEmpty()) {
+                            GoalMiniChip("Milestones $doneMilestones/${goalUi.milestones.size}", g.neonCyan)
+                        }
+                        if (goalUi.entity.notes.isNotBlank()) {
+                            GoalMiniChip("Notes", g.neonIndigo)
+                        }
+                        if (goalUi.entity.isRolledOver) {
+                            GoalMiniChip("Rolled Over", g.neonAmber)
+                        }
+                        if (goalUi.entity.delayCount > 0) {
+                            GoalMiniChip("Delayed ×${goalUi.entity.delayCount}", g.neonCoral)
+                        }
+                    }
                 }
 
-                if (!goalUi.entity.delayReason.isNullOrBlank()) {
-                    Text(
-                        text = "Delayed ×${goalUi.entity.delayCount}: ${goalUi.entity.delayReason}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                AnimatedVisibility(visible = isExpanded) {
+                    Column(
+                        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (goalUi.entity.notes.isNotBlank()) {
+                            Text(
+                                text = goalUi.entity.notes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-                if (goalUi.milestones.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        goalUi.milestones.forEach { ms ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = ms.isCompleted,
-                                    onCheckedChange = { onToggleMilestone(ms) },
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
+                        if (!goalUi.entity.delayReason.isNullOrBlank()) {
+                            Text(
+                                text = "Delayed ×${goalUi.entity.delayCount}: ${goalUi.entity.delayReason}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        if (goalUi.milestones.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "${ms.title} (${ms.targetDate})",
-                                    style = MaterialTheme.typography.bodySmall
+                                    text = "Milestones ($doneMilestones/${goalUi.milestones.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = g.neonCyan
                                 )
+                                goalUi.milestones.forEach { ms ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = ms.isCompleted,
+                                            onCheckedChange = { onToggleMilestone(ms) },
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "${ms.title} (${ms.targetDate})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            textDecoration = if (ms.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = onDelay,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp)
+                            ) {
+                                Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Delay", style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Goal", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete Goal", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDelay) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Delay")
-                    }
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Goal")
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Goal")
-                    }
-                }
             }
         }
+    }
+}
+
+@Composable
+private fun GoalMiniChip(text: String, color: Color) {
+    Surface(
+        color = color.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(5.dp),
+        modifier = Modifier.border(0.5.dp, color.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+        )
     }
 }
 

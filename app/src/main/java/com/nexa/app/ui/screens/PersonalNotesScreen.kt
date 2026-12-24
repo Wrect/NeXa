@@ -1,6 +1,10 @@
 package com.nexa.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +37,10 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -55,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,6 +113,7 @@ fun PersonalNotesScreen(
 ) {
     var editingNote by remember { mutableStateOf<PersonalNoteUiModel?>(null) }
     var showEditor by remember { mutableStateOf(false) }
+    val expandedNotes = remember { mutableStateMapOf<String, Boolean>() }
 
     val allLabels = remember(notes) {
         notes.flatMap { it.labels }.distinct().sorted()
@@ -151,7 +160,7 @@ fun PersonalNotesScreen(
                     showEditor = true
                 },
                 containerColor = g.neonCyan,
-                contentColor = Color(0xFF041320)
+                contentColor = if (g.isDark) Color(0xFF041320) else Color.White
             ) {
                 Icon(Icons.Default.Add, contentDescription = "New Personal Note")
             }
@@ -203,27 +212,31 @@ fun PersonalNotesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (filter.isActive) {
                     FilterChip(
                         selected = false,
                         onClick = { onUpdateFilter { PersonalNotesFilterState() } },
-                        label = { Text("Clear") },
-                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        label = { Text("Clear", style = MaterialTheme.typography.labelSmall) },
+                        leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(13.dp)) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 listOf("ALL" to "All", "TODAY" to "Today", "WEEK" to "This Week", "MONTH" to "This Month", "CUSTOM" to "Custom Range").forEach { (key, label) ->
                     FilterChip(
                         selected = filter.period == key,
                         onClick = { onUpdateFilter { it.copy(period = key) } },
-                        label = { Text(label) }
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
                 FilterChip(
                     selected = filter.calendarPinnedOnly,
                     onClick = { onUpdateFilter { it.copy(calendarPinnedOnly = !it.calendarPinnedOnly) } },
-                    label = { Text("Calendar Pinned") }
+                    label = { Text("Calendar Pinned", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.height(30.dp)
                 )
                 allLabels.forEach { lbl ->
                     FilterChip(
@@ -231,7 +244,8 @@ fun PersonalNotesScreen(
                         onClick = {
                             onUpdateFilter { it.copy(labelFilter = if (it.labelFilter == lbl) null else lbl) }
                         },
-                        label = { Text("#$lbl") }
+                        label = { Text("#$lbl", style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                 }
             }
@@ -270,14 +284,18 @@ fun PersonalNotesScreen(
             } else if (isGridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filtered, key = { it.entity.id }) { note ->
                         PersonalNoteCard(
                             note = note,
-                            onClick = {
+                            isExpanded = expandedNotes[note.entity.id] == true,
+                            onToggleExpand = {
+                                expandedNotes[note.entity.id] = !(expandedNotes[note.entity.id] ?: false)
+                            },
+                            onEdit = {
                                 editingNote = note
                                 showEditor = true
                             },
@@ -288,13 +306,17 @@ fun PersonalNotesScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filtered, key = { it.entity.id }) { note ->
                         PersonalNoteCard(
                             note = note,
-                            onClick = {
+                            isExpanded = expandedNotes[note.entity.id] == true,
+                            onToggleExpand = {
+                                expandedNotes[note.entity.id] = !(expandedNotes[note.entity.id] ?: false)
+                            },
+                            onEdit = {
                                 editingNote = note
                                 showEditor = true
                             },
@@ -332,7 +354,9 @@ fun PersonalNotesScreen(
 @Composable
 private fun PersonalNoteCard(
     note: PersonalNoteUiModel,
-    onClick: () -> Unit,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onEdit: () -> Unit,
     onToggleChecklistItem: (String) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -340,19 +364,21 @@ private fun PersonalNoteCard(
         DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
     }
     val pinColor = ColorUtils.parseHexOrNull(note.entity.pinColorHex)
+    val doneChecklist = note.checklist.count { it.isChecked }
 
     val g = LocalNexaGlass.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(tween(180))
             .nexaGlassPanel(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 accentBorder = pinColor ?: if (note.entity.isPinned) g.neonCyan else null
             )
-            .clickable(onClick = onClick),
+            .clickable(onClick = onToggleExpand),
         color = Color.Transparent
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -371,13 +397,16 @@ private fun PersonalNoteCard(
                         Icon(
                             Icons.Default.PushPin,
                             contentDescription = "Pinned",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
+                            tint = g.neonCyan,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
-                    }
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "Collapse note" else "Expand note",
+                        tint = g.subtleText,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -385,68 +414,123 @@ private fun PersonalNoteCard(
                 Text(
                     text = note.decryptedBody,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 5,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            note.checklist.take(4).forEach { item ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleChecklistItem(item.id) }
+            if (!isExpanded) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Checkbox(
-                        checked = item.isChecked,
-                        onCheckedChange = { onToggleChecklistItem(item.id) },
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = item.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
-                    )
-                }
-            }
-
-            if (!note.entity.pinnedCalendarDate.isNullOrBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(pinColor ?: MaterialTheme.colorScheme.secondary)
-                    )
-                    Text(
-                        text = "Pinned to ${note.entity.pinnedCalendarDate}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-            }
-
-            if (note.labels.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    note.labels.forEach { lbl ->
+                    if (note.checklist.isNotEmpty()) {
+                        Surface(
+                            color = g.neonCyan.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(5.dp),
+                            modifier = Modifier.border(0.5.dp, g.neonCyan.copy(alpha = 0.30f), RoundedCornerShape(5.dp))
+                        ) {
+                            Text(
+                                text = "Checklist $doneChecklist/${note.checklist.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = g.neonCyan,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    if (!note.entity.pinnedCalendarDate.isNullOrBlank()) {
+                        Text(
+                            text = "Pinned ${note.entity.pinnedCalendarDate}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = pinColor ?: MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    note.labels.take(3).forEach { lbl ->
                         Text(
                             text = "#$lbl",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = g.neonCyan
                         )
                     }
                 }
             }
 
-            Text(
-                text = "Edited ${formatter.format(Instant.ofEpochMilli(note.entity.updatedAtEpochMs))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            AnimatedVisibility(visible = isExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    note.checklist.forEach { item ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleChecklistItem(item.id) }
+                        ) {
+                            Checkbox(
+                                checked = item.isChecked,
+                                onCheckedChange = { onToggleChecklistItem(item.id) },
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = item.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                        }
+                    }
+
+                    if (!note.entity.pinnedCalendarDate.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(pinColor ?: MaterialTheme.colorScheme.secondary)
+                            )
+                            Text(
+                                text = "Pinned to ${note.entity.pinnedCalendarDate}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+
+                    if (note.labels.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            note.labels.forEach { lbl ->
+                                Text(
+                                    text = "#$lbl",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = g.neonCyan
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Edited ${formatter.format(Instant.ofEpochMilli(note.entity.updatedAtEpochMs))}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row {
+                            IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Note", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
