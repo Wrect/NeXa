@@ -90,13 +90,16 @@ import com.nexa.app.ui.components.AddEditTaskDialog
 import com.nexa.app.ui.components.CalendarStrip
 import com.nexa.app.ui.components.CategoryManagerDialog
 import com.nexa.app.ui.components.ColorPickerDialog
+import com.nexa.app.ui.components.DailyCompletionTrackerCard
 import com.nexa.app.ui.components.DelayItemDialog
 import com.nexa.app.ui.components.FullCalendarBottomSheet
 import com.nexa.app.ui.components.NexaDatePickerField
 import com.nexa.app.ui.components.NexaTimePickerField
 import com.nexa.app.ui.components.TaskHistoryBottomSheet
+import com.nexa.app.ui.components.nexaGlassPanel
 import com.nexa.app.ui.components.rememberCalendarVisualIndex
 import com.nexa.app.ui.theme.ColorUtils
+import com.nexa.app.ui.theme.LocalNexaGlass
 import java.time.LocalDate
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -249,13 +252,37 @@ fun TasksScreen(
         }
     }
 
+    // Daily completion tracker numbers for selected date (unfiltered scheduled tasks in active workspace)
+    val trackerTasks = remember(tasks, compByTask, workspace, selectedDate) {
+        val dayList = tasks.filter { t ->
+            t.taskType != "UNSCHEDULED" &&
+                t.workspace == workspace.name &&
+                LogicalDayEngine.shouldTaskAppearOnDate(t, selectedDate)
+        }
+        val doneCount = dayList.count { t ->
+            if (t.taskType == "DAILY" || t.taskType == "FREQUENT") {
+                compByTask[t.id]?.isCompleted == true
+            } else {
+                t.isCompleted
+            }
+        }
+        doneCount to dayList.size
+    }
+    val goalsDoneCount = remember(goals) { goals.count { it.entity.isCompleted || it.milestones.isNotEmpty() && it.milestones.all { m -> m.isCompleted } } }
+    val g = LocalNexaGlass.current
+
     Scaffold(
+        containerColor = Color.Transparent,
         floatingActionButton = {
             if (!isReadOnly) {
-                FloatingActionButton(onClick = {
-                    editingTask = null
-                    showAddTask = true
-                }) {
+                FloatingActionButton(
+                    onClick = {
+                        editingTask = null
+                        showAddTask = true
+                    },
+                    containerColor = g.neonCyan,
+                    contentColor = Color(0xFF041320)
+                ) {
                     Icon(Icons.Default.Add, contentDescription = "Add Task")
                 }
             }
@@ -266,6 +293,16 @@ fun TasksScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // Daily Completion Tracker right on top
+            DailyCompletionTrackerCard(
+                label = if (selectedDate == activeLogicalDate) "Today's Completion · ${workspace.label}" else "$dateStr · ${workspace.label}",
+                completedTasks = trackerTasks.first,
+                totalTasks = trackerTasks.second,
+                goalsDone = goalsDoneCount,
+                goalsTotal = goals.size,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+
             CalendarStrip(
                 selectedDate = selectedDate,
                 activeLogicalDate = activeLogicalDate,
@@ -276,21 +313,21 @@ fun TasksScreen(
             )
 
             if (isReadOnly) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                        .nexaGlassPanel(shape = RoundedCornerShape(10.dp), accentBorder = g.neonAmber)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = "Past day ($dateStr) is read-only after 08:00 AM. Daily Notes below remain editable.",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = g.neonAmber, modifier = Modifier.size(13.dp))
+                    Text(
+                        text = "Past day ($dateStr) locked after 08:00 AM · Daily Notes editable",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
@@ -418,10 +455,12 @@ fun TasksScreen(
                 // Flexible Daily Anchors (Personal)
                 if (workspace == Workspace.PERSONAL) {
                     item(key = "daily_anchors") {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nexaGlassPanel(shape = RoundedCornerShape(16.dp))
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -520,8 +559,10 @@ fun TasksScreen(
 
                 // Bottom Daily Notes Card (always editable, even on past read-only days!)
                 item(key = "daily_notes_card") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true)
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -707,19 +748,28 @@ private fun TaskCard(
     onDelete: () -> Unit,
     onUpdateDayNote: (String) -> Unit
 ) {
+    val g = LocalNexaGlass.current
     val customBg = ColorUtils.parseHexOrNull(ui.entity.customFillHex)
     val rolloverColor = ColorUtils.parseHex(settings.rolloverColorHex, Color(0xFFFF6B00))
 
+    val useGlassDefault = customBg == null && ui.entity.delayCount == 0 && !ui.entity.isRolledOver
     val cardBg = when {
         customBg != null -> customBg
-        ui.entity.delayCount > 0 -> Color(0xFF1E293B)
+        ui.entity.delayCount > 0 -> Color(0xD91E293B)
         ui.entity.isRolledOver -> rolloverColor.copy(alpha = settings.rolloverIntensity)
-        else -> MaterialTheme.colorScheme.surface
+        else -> Color.Transparent
     }
     val contentColor = when {
         customBg != null -> ColorUtils.contrastContentColor(customBg)
         ui.entity.delayCount > 0 -> Color(0xFFF8FAFC)
         else -> MaterialTheme.colorScheme.onSurface
+    }
+    val accentBorder = when {
+        ui.entity.delayCount > 0 -> g.neonCoral
+        ui.entity.isRolledOver -> rolloverColor
+        ui.isCompletedOnDate -> g.neonMint.copy(alpha = 0.65f)
+        ui.entity.isPinned -> g.neonCyan
+        else -> null
     }
 
     val triState = when {
@@ -742,14 +792,30 @@ private fun TaskCard(
     var editingSubtaskId by remember { mutableStateOf<String?>(null) }
     var editingSubtaskText by remember { mutableStateOf("") }
 
-    Card(
-        modifier = Modifier
+    val cardModifier = if (useGlassDefault) {
+        Modifier
             .fillMaxWidth()
+            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), accentBorder = accentBorder)
             .combinedClickable(
                 onClick = {},
                 onLongClick = { if (!isReadOnly) onLongClickColor() }
-            ),
-        colors = CardDefaults.cardColors(containerColor = cardBg, contentColor = contentColor)
+            )
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(cardBg)
+            .border(1.dp, accentBorder ?: Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = {},
+                onLongClick = { if (!isReadOnly) onLongClickColor() }
+            )
+    }
+
+    Surface(
+        modifier = cardModifier,
+        color = Color.Transparent,
+        contentColor = contentColor
     ) {
         Column(
             modifier = Modifier.padding(if (settings.isCompactDensity) 8.dp else 12.dp),

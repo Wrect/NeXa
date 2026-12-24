@@ -61,6 +61,8 @@ import com.nexa.app.data.db.DetoxHabitEntity
 import com.nexa.app.domain.DetoxBadgeInfo
 import com.nexa.app.domain.DetoxHabitUiModel
 import com.nexa.app.ui.components.NexaDatePickerField
+import com.nexa.app.ui.components.nexaGlassPanel
+import com.nexa.app.ui.theme.LocalNexaGlass
 import java.util.UUID
 
 @Composable
@@ -74,12 +76,18 @@ fun DetoxScreen(
     var editingHabit by remember { mutableStateOf<DetoxHabitEntity?>(null) }
     var breachConfirmHabit by remember { mutableStateOf<DetoxHabitEntity?>(null) }
 
+    val g = LocalNexaGlass.current
     Scaffold(
+        containerColor = Color.Transparent,
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingHabit = null
-                showAddEdit = true
-            }) {
+            FloatingActionButton(
+                onClick = {
+                    editingHabit = null
+                    showAddEdit = true
+                },
+                containerColor = g.neonCyan,
+                contentColor = Color(0xFF041320)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Detox Habit")
             }
         }
@@ -174,9 +182,15 @@ private fun DetoxHabitCard(
     onLogSlip: () -> Unit,
     onRequestBreach: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val g = LocalNexaGlass.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .nexaGlassPanel(
+                shape = RoundedCornerShape(18.dp),
+                accentBorder = if (ui.isLeverageDayToday) g.neonAmber else g.neonCyan.copy(alpha = 0.45f)
+            ),
+        color = Color.Transparent
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(

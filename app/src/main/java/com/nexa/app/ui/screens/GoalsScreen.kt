@@ -62,7 +62,10 @@ import com.nexa.app.domain.GoalUrgencyStage
 import com.nexa.app.domain.LogicalDayEngine
 import com.nexa.app.ui.components.DelayItemDialog
 import com.nexa.app.ui.components.NexaDatePickerField
+import com.nexa.app.ui.components.nexaGlassPanel
 import com.nexa.app.ui.theme.ColorUtils
+import com.nexa.app.ui.theme.LocalNexaGlass
+import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 import java.util.UUID
 
@@ -96,12 +99,18 @@ fun GoalsScreen(
         }
     }
 
+    val g = LocalNexaGlass.current
     Scaffold(
+        containerColor = Color.Transparent,
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingGoal = null
-                showAddEdit = true
-            }) {
+            FloatingActionButton(
+                onClick = {
+                    editingGoal = null
+                    showAddEdit = true
+                },
+                containerColor = g.neonCyan,
+                contentColor = Color(0xFF041320)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Goal")
             }
         }
@@ -244,9 +253,11 @@ private fun GoalCard(
         GoalUrgencyStage.GREEN -> "${goalUi.daysRemaining}d left"
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), accentBorder = accent.copy(alpha = 0.65f)),
+        color = Color.Transparent
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Box(

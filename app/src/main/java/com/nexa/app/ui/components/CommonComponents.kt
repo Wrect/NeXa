@@ -56,6 +56,8 @@ import com.nexa.app.data.db.CategoryEntity
 import com.nexa.app.data.db.TaskHistoryEntity
 import com.nexa.app.domain.LogicalDayEngine
 import com.nexa.app.ui.theme.ColorUtils
+import com.nexa.app.ui.theme.LocalNexaGlass
+import androidx.compose.foundation.shape.RoundedCornerShape
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -65,34 +67,36 @@ import java.util.UUID
 fun AppLockScreen(
     onUnlockClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    val g = LocalNexaGlass.current
+    NexaAuroraBackdrop(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(32.dp),
+                .align(Alignment.Center)
+                .padding(24.dp)
+                .fillMaxWidth()
+                .nexaGlassPanel(shape = RoundedCornerShape(26.dp), strong = true, accentBorder = g.neonCyan)
+                .padding(28.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = Icons.Default.Lock,
                 contentDescription = "Nexa Locked",
-                tint = MaterialTheme.colorScheme.primary,
+                tint = g.neonCyan,
                 modifier = Modifier.size(56.dp)
             )
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "Nexa is Locked",
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Offline notes, tasks, and detox records are protected.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = g.subtleText
             )
             Spacer(Modifier.height(24.dp))
             Button(onClick = onUnlockClick) {

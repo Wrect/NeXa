@@ -72,7 +72,10 @@ import com.nexa.app.domain.PersonalNoteUiModel
 import com.nexa.app.domain.PersonalNotesFilterState
 import com.nexa.app.ui.components.ColorPickerDialog
 import com.nexa.app.ui.components.NexaDatePickerField
+import com.nexa.app.ui.components.nexaGlassPanel
 import com.nexa.app.ui.theme.ColorUtils
+import com.nexa.app.ui.theme.LocalNexaGlass
+import androidx.compose.material3.Surface
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -138,12 +141,18 @@ fun PersonalNotesScreen(
         }
     }
 
+    val g = LocalNexaGlass.current
     Scaffold(
+        containerColor = Color.Transparent,
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingNote = null
-                showEditor = true
-            }) {
+            FloatingActionButton(
+                onClick = {
+                    editingNote = null
+                    showEditor = true
+                },
+                containerColor = g.neonCyan,
+                contentColor = Color(0xFF041320)
+            ) {
                 Icon(Icons.Default.Add, contentDescription = "New Personal Note")
             }
         }
@@ -332,11 +341,16 @@ private fun PersonalNoteCard(
     }
     val pinColor = ColorUtils.parseHexOrNull(note.entity.pinColorHex)
 
-    Card(
+    val g = LocalNexaGlass.current
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .nexaGlassPanel(
+                shape = RoundedCornerShape(18.dp),
+                accentBorder = pinColor ?: if (note.entity.isPinned) g.neonCyan else null
+            )
             .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        color = Color.Transparent
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(

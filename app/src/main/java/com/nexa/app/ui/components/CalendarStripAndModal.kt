@@ -59,6 +59,7 @@ import com.nexa.app.domain.GoalUrgencyStage
 import com.nexa.app.domain.LogicalDayEngine
 import com.nexa.app.domain.PersonalNoteUiModel
 import com.nexa.app.ui.theme.ColorUtils
+import com.nexa.app.ui.theme.LocalNexaGlass
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -180,28 +181,30 @@ private fun CalendarDayCell(
     settings: NexaSettings,
     onClick: () -> Unit
 ) {
+    val g = LocalNexaGlass.current
     val rolloverColor = ColorUtils.parseHex(settings.rolloverColorHex, Color(0xFFFF6B00))
     val pinColor = ColorUtils.parseHexOrNull(visuals.pinnedNoteColorHex)
 
     val bgColor = when {
-        pinColor != null -> pinColor.copy(alpha = 0.25f)
-        visuals.hasDelayed -> Color(0xFF1E293B).copy(alpha = 0.85f)
-        visuals.hasRolledOver -> rolloverColor.copy(alpha = settings.rolloverIntensity.coerceIn(0.12f, 0.35f))
+        pinColor != null -> pinColor.copy(alpha = 0.28f)
+        visuals.hasDelayed -> Color(0xD91E293B)
+        visuals.hasRolledOver -> rolloverColor.copy(alpha = settings.rolloverIntensity.coerceIn(0.16f, 0.38f))
         visuals.highestGoalUrgency != null && visuals.highestGoalUrgency != GoalUrgencyStage.COMPLETED ->
-            ColorUtils.goalUrgencyColor(visuals.highestGoalUrgency).copy(alpha = 0.20f)
-        visuals.isLeverageDay -> Color(0xFFF59E0B).copy(alpha = 0.18f)
-        visuals.hasFrequentUnder7Days -> Color(0xFF38BDF8).copy(alpha = 0.16f)
+            ColorUtils.goalUrgencyColor(visuals.highestGoalUrgency).copy(alpha = 0.24f)
+        visuals.isLeverageDay -> g.neonAmber.copy(alpha = 0.22f)
+        visuals.hasFrequentUnder7Days -> g.neonCyan.copy(alpha = 0.20f)
         visuals.customTaskTintHex != null ->
-            ColorUtils.parseHex(visuals.customTaskTintHex, MaterialTheme.colorScheme.primary).copy(alpha = 0.16f)
-        else -> MaterialTheme.colorScheme.surface
+            ColorUtils.parseHex(visuals.customTaskTintHex, g.neonCyan).copy(alpha = 0.20f)
+        isSelected -> g.neonCyan.copy(alpha = 0.22f)
+        else -> g.glassSurface
     }
 
     val borderColor = when {
-        isSelected -> MaterialTheme.colorScheme.primary
-        isToday -> MaterialTheme.colorScheme.secondary
+        isSelected -> g.neonCyan
+        isToday -> g.neonIndigo
         pinColor != null -> pinColor
         visuals.hasRolledOver -> rolloverColor
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+        else -> g.glassBorderTop.copy(alpha = 0.45f)
     }
 
     val textColor = if (visuals.hasDelayed) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface

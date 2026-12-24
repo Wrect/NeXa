@@ -36,6 +36,11 @@ import com.nexa.app.domain.LogicalDayEngine
 import com.nexa.app.security.BiometricLockHelper
 import com.nexa.app.ui.components.ColorPickerDialog
 import com.nexa.app.ui.components.NexaTimePickerField
+import com.nexa.app.ui.components.nexaGlassPanel
+import com.nexa.app.ui.theme.LocalNexaGlass
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -252,9 +257,15 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    val g = LocalNexaGlass.current
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .nexaGlassPanel(shape = RoundedCornerShape(18.dp)),
+        color = Color.Transparent
+    ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = g.neonCyan)
             content()
         }
     }

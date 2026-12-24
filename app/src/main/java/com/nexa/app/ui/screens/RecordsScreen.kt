@@ -31,6 +31,11 @@ import com.nexa.app.data.db.TaskEntity
 import com.nexa.app.data.db.TaskHistoryEntity
 import com.nexa.app.domain.LogicalDayEngine
 import com.nexa.app.domain.Workspace
+import com.nexa.app.ui.components.nexaGlassPanel
+import com.nexa.app.ui.theme.LocalNexaGlass
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 
 @Composable
@@ -88,7 +93,12 @@ fun RecordsScreen(
         }
 
         item(key = "backup_actions") {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nexaGlassPanel(shape = RoundedCornerShape(18.dp)),
+                color = Color.Transparent
+            ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Offline SQLite Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -121,7 +131,12 @@ fun RecordsScreen(
             }
         } else {
             items(wsDailyNotes, key = { "${it.date}_${it.workspace}" }) { note ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .nexaGlassPanel(shape = RoundedCornerShape(16.dp)),
+                    color = Color.Transparent
+                ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -151,13 +166,14 @@ fun RecordsScreen(
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val g = LocalNexaGlass.current
+    Surface(
+        modifier = modifier.nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true, accentBorder = g.neonCyan.copy(alpha = 0.5f)),
+        color = Color.Transparent
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = g.neonCyan)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = g.subtleText)
         }
     }
 }
