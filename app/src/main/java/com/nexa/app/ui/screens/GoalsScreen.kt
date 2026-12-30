@@ -195,8 +195,8 @@ fun GoalsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     GoalTier.entries.forEach { tier ->
                         val section = filtered.filter { it.tier == tier }
@@ -273,7 +273,7 @@ private fun GoalCard(
     onDelete: () -> Unit
 ) {
     val g = LocalNexaGlass.current
-    val accent = ColorUtils.goalUrgencyColor(goalUi.urgencyStage)
+    val accent = ColorUtils.goalUrgencyColor(goalUi.urgencyStage, g.isDark)
     val badgeText = when (goalUi.urgencyStage) {
         GoalUrgencyStage.COMPLETED -> "Completed · On Track"
         GoalUrgencyStage.RED -> if (goalUi.daysRemaining < 0) "Overdue ${-goalUi.daysRemaining}d" else "Due Today"

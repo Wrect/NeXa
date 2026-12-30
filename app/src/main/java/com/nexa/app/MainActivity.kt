@@ -111,7 +111,16 @@ class MainActivity : FragmentActivity() {
                 importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             }
 
-            NexaTheme(darkTheme = settings.isDarkTheme) {
+            NexaTheme(
+                darkTheme = settings.isDarkTheme,
+                preset = com.nexa.app.ui.theme.NexaThemePreset.fromKey(settings.themePreset),
+                customAccentHex = settings.customAccentHex,
+                effects = com.nexa.app.ui.theme.NexaVisualEffects(
+                    glassOpacity = settings.glassOpacity,
+                    auroraIntensity = settings.auroraIntensity,
+                    specularRimEnabled = settings.specularRimEnabled
+                )
+            ) {
                 if (isLocked && settings.appLockEnabled) {
                     LaunchedEffect(Unit) {
                         BiometricLockHelper.authenticate(
@@ -166,11 +175,29 @@ class MainActivity : FragmentActivity() {
                 }
 
                 if (showReviewPopup) {
-                    ReviewPopupDialog(
-                        uncheckedTasks = reviewTasks,
-                        uncheckedGoals = reviewGoals,
+                    val todayStr = com.nexa.app.domain.LogicalDayEngine.currentLogicalDate().toString()
+                    val allTasks by viewModel.tasks.collectAsState()
+                    val allCompletions by viewModel.completions.collectAsState()
+                    val allGoals by viewModel.goalUiModels.collectAsState()
+                    val allDetox by viewModel.detoxUiModels.collectAsState()
+                    val completedTodayIds = remember(allCompletions, todayStr) {
+                        allCompletions.filter { it.date == todayStr && it.isCompleted }.map { it.taskId }.toSet()
+                    }
+                    com.nexa.app.ui.components.DailyCheckInDialog(
+                        logicalDate = todayStr,
+                        tasks = allTasks,
+                        completedTaskIds = completedTodayIds,
+                        goals = allGoals,
+                        detoxHabits = allDetox,
+                        onToggleTask = { task, checked ->
+                            viewModel.toggleTaskCompletion(task, todayStr, checked)
+                        },
+                        onToggleGoal = { goal -> viewModel.toggleGoalComplete(goal) },
+                        onLogDetox = { habit, eventType ->
+                            viewModel.logDetoxEvent(habit, eventType, note = "Logged from Daily Check-In")
+                        },
                         onDismiss = { viewModel.dismissReviewPopup() },
-                        onReviewNow = {
+                        onGoToToday = {
                             viewModel.dismissReviewPopup()
                             viewModel.setActiveTab(MainTab.TASKS)
                         }

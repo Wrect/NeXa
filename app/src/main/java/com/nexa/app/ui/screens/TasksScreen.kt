@@ -152,7 +152,12 @@ fun TasksScreen(
     onDeleteCategory: (String) -> Unit,
     onAddAnchor: (String, String, String) -> Unit,
     onDeleteAnchor: (String) -> Unit,
-    onOpenPinnedNotes: (LocalDate) -> Unit
+    onOpenPinnedNotes: (LocalDate) -> Unit,
+    onOpenCheckIn: (() -> Unit)? = null,
+    onOpenGoals: (() -> Unit)? = null,
+    onOpenDetox: (() -> Unit)? = null,
+    onOpenAllNotes: (() -> Unit)? = null,
+    onQuickRollNextDay: ((TaskEntity) -> Unit)? = null
 ) {
     val activeLogicalDate = remember { LogicalDayEngine.currentLogicalDate() }
     val isReadOnly = LogicalDayEngine.isPastReadOnly(selectedDate, activeLogicalDate)
@@ -428,18 +433,39 @@ fun TasksScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (settings.isCompactDensity) 4.dp else 6.dp)
+                    contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (settings.isCompactDensity) 5.dp else 7.dp)
                 ) {
-                    // Full Daily Completion Tracker scrolls cleanly with the list (zero bounce/jitter)
+                    // Full Daily Pulse Hero Card with cross-domain Urgent Goal & Detox glance tiles
                     item(key = "daily_tracker") {
+                        val urgentGoal = remember(goals) {
+                            goals.filter { !it.entity.isCompleted }
+                                .minByOrNull { it.daysRemaining }
+                        }
+                        val topDetox = remember(detoxUiModels) {
+                            detoxUiModels.maxByOrNull { it.cleanDays }
+                        }
+                        val topDetoxBadge = topDetox?.earnedPositiveBadges?.lastOrNull()
                         DailyCompletionTrackerCard(
                             label = if (selectedDate == activeLogicalDate) "Today · ${workspace.label}" else "$dateStr · ${workspace.label}",
                             completedTasks = trackerTasks.first,
                             totalTasks = trackerTasks.second,
                             goalsDone = goalsDoneCount,
                             goalsTotal = goals.size,
-                            minimized = false
+                            minimized = false,
+                            onCheckInClick = onOpenCheckIn,
+                            urgentGoalLabel = if (workspace == Workspace.PERSONAL && urgentGoal != null) {
+                                "Goal · ${if (urgentGoal.daysRemaining < 0) "Overdue" else "${urgentGoal.daysRemaining}d left"}"
+                            } else null,
+                            urgentGoalTitle = if (workspace == Workspace.PERSONAL) urgentGoal?.entity?.title else null,
+                            onGoalGlanceClick = onOpenGoals,
+                            detoxLabel = if (workspace == Workspace.PERSONAL && topDetox != null) {
+                                "Detox · ${topDetoxBadge?.milestoneDays?.let { "${it}D" } ?: "Start"}"
+                            } else null,
+                            detoxTitle = if (workspace == Workspace.PERSONAL && topDetox != null) {
+                                "${topDetox.cleanDays}d clean · ${topDetox.entity.name}"
+                            } else null,
+                            onDetoxGlanceClick = onOpenDetox
                         )
                     }
 
@@ -585,43 +611,49 @@ fun TasksScreen(
                         }
                     } else {
                         items(scheduledUiModels, key = { it.entity.id }) { ui ->
-                            TaskCard(
-                                ui = ui,
-                                dateStr = dateStr,
-                                isReadOnly = isReadOnly,
-                                settings = settings,
-                                isCardExpanded = expandedTasks[ui.entity.id] == true,
-                                isSubtasksExpanded = expandedSubtasks[ui.entity.id] == true,
-                                isDayNoteExpanded = expandedDayNotes[ui.entity.id] == true,
-                                onToggleCardExpanded = {
-                                    expandedTasks[ui.entity.id] = !(expandedTasks[ui.entity.id] ?: false)
-                                },
-                                onToggleSubtasksExpanded = {
-                                    expandedSubtasks[ui.entity.id] = !(expandedSubtasks[ui.entity.id] ?: false)
-                                },
-                                onToggleDayNoteExpanded = {
-                                    expandedDayNotes[ui.entity.id] = !(expandedDayNotes[ui.entity.id] ?: false)
-                                },
-                                onToggleComplete = { checked ->
-                                    onToggleTaskCompletion(ui.entity, dateStr, checked)
-                                },
-                                onToggleSubtask = { sub ->
-                                    onToggleSubtask(ui.entity, sub, dateStr)
-                                },
-                                onUpdateSubtasksList = { list, desc ->
-                                    onUpdateSubtasksList(ui.entity.id, list, desc)
-                                },
-                                onTogglePin = { onTogglePin(ui.entity) },
-                                onLongClickColor = { colorPickerTask = ui.entity },
-                                onEdit = {
-                                    editingTask = ui.entity
-                                    showAddTask = true
-                                },
-                                onDelay = { delayingTask = ui.entity },
-                                onShowHistory = { historyTask = ui.entity },
-                                onDelete = { onDeleteTask(ui.entity, dateStr) },
-                                onUpdateDayNote = { txt -> onUpdateTaskDayNote(ui.entity.id, dateStr, txt) }
-                            )
+                            val canSwipeRoll = !isReadOnly && onQuickRollNextDay != null && ui.entity.taskType != "UNSCHEDULED"
+                            SwipeToRollNextDayBox(
+                                enabled = canSwipeRoll,
+                                onRollNextDay = { onQuickRollNextDay?.invoke(ui.entity) }
+                            ) {
+                                TaskCard(
+                                    ui = ui,
+                                    dateStr = dateStr,
+                                    isReadOnly = isReadOnly,
+                                    settings = settings,
+                                    isCardExpanded = expandedTasks[ui.entity.id] == true,
+                                    isSubtasksExpanded = expandedSubtasks[ui.entity.id] == true,
+                                    isDayNoteExpanded = expandedDayNotes[ui.entity.id] == true,
+                                    onToggleCardExpanded = {
+                                        expandedTasks[ui.entity.id] = !(expandedTasks[ui.entity.id] ?: false)
+                                    },
+                                    onToggleSubtasksExpanded = {
+                                        expandedSubtasks[ui.entity.id] = !(expandedSubtasks[ui.entity.id] ?: false)
+                                    },
+                                    onToggleDayNoteExpanded = {
+                                        expandedDayNotes[ui.entity.id] = !(expandedDayNotes[ui.entity.id] ?: false)
+                                    },
+                                    onToggleComplete = { checked ->
+                                        onToggleTaskCompletion(ui.entity, dateStr, checked)
+                                    },
+                                    onToggleSubtask = { sub ->
+                                        onToggleSubtask(ui.entity, sub, dateStr)
+                                    },
+                                    onUpdateSubtasksList = { list, desc ->
+                                        onUpdateSubtasksList(ui.entity.id, list, desc)
+                                    },
+                                    onTogglePin = { onTogglePin(ui.entity) },
+                                    onLongClickColor = { colorPickerTask = ui.entity },
+                                    onEdit = {
+                                        editingTask = ui.entity
+                                        showAddTask = true
+                                    },
+                                    onDelay = { delayingTask = ui.entity },
+                                    onShowHistory = { historyTask = ui.entity },
+                                    onDelete = { onDeleteTask(ui.entity, dateStr) },
+                                    onUpdateDayNote = { txt -> onUpdateTaskDayNote(ui.entity.id, dateStr, txt) }
+                                )
+                            }
                         }
                     }
 
@@ -874,19 +906,18 @@ private fun TaskCard(
     val useGlassDefault = customBg == null && ui.entity.delayCount == 0 && !ui.entity.isRolledOver
     val cardBg = when {
         customBg != null -> customBg
-        ui.entity.delayCount > 0 -> Color(0xD91E293B)
-        ui.entity.isRolledOver -> rolloverColor.copy(alpha = settings.rolloverIntensity)
+        ui.entity.delayCount > 0 -> g.delayedSurface
+        ui.entity.isRolledOver -> g.rolledSurface
         else -> Color.Transparent
     }
     val contentColor = when {
         customBg != null -> ColorUtils.contrastContentColor(customBg)
-        ui.entity.delayCount > 0 -> Color(0xFFF8FAFC)
         else -> MaterialTheme.colorScheme.onSurface
     }
     val accentBorder = when {
-        ui.entity.delayCount > 0 -> g.neonCoral
-        ui.entity.isRolledOver -> rolloverColor
-        ui.isCompletedOnDate -> g.neonMint.copy(alpha = 0.65f)
+        ui.entity.delayCount > 0 -> g.delayedBorder
+        ui.entity.isRolledOver -> g.rolledBorder
+        ui.isCompletedOnDate -> g.neonMint.copy(alpha = 0.55f)
         ui.entity.isPinned -> g.neonCyan
         else -> null
     }
@@ -1247,5 +1278,82 @@ private fun SmallTag(text: String, color: Color) {
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
         )
+    }
+}
+
+@Composable
+private fun SwipeToRollNextDayBox(
+    enabled: Boolean,
+    onRollNextDay: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val g = LocalNexaGlass.current
+    var dragOffsetX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val animatedOffset by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = dragOffsetX,
+        animationSpec = androidx.compose.animation.core.spring(stiffness = 480f),
+        label = "swipe_roll_next_day"
+    )
+    val triggerThresholdPx = 170f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+    ) {
+        if (animatedOffset > 6f) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(g.rolledSurface)
+                    .border(1.dp, g.rolledBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Schedule,
+                    contentDescription = "Roll to next day",
+                    tint = if (animatedOffset >= triggerThresholdPx) g.neonAmber else g.subtleText,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (animatedOffset >= triggerThresholdPx) "Release → Next Day" else "Slide → Next Day",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (animatedOffset >= triggerThresholdPx) g.neonAmber else g.subtleText
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(animatedOffset.toInt(), 0) }
+                .then(
+                    if (enabled) {
+                        Modifier.pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { _, dragAmount ->
+                                    val next = dragOffsetX + dragAmount
+                                    // Allow left-to-right slide only (positive X)
+                                    dragOffsetX = next.coerceIn(0f, 260f)
+                                },
+                                onDragEnd = {
+                                    if (dragOffsetX >= triggerThresholdPx) {
+                                        onRollNextDay()
+                                    }
+                                    dragOffsetX = 0f
+                                },
+                                onDragCancel = {
+                                    dragOffsetX = 0f
+                                }
+                            )
+                        }
+                    } else Modifier
+                )
+        ) {
+            content()
+        }
     }
 }

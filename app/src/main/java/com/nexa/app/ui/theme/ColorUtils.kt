@@ -20,20 +20,20 @@ object ColorUtils {
     fun parseHex(hex: String?, fallback: Color): Color = parseHexOrNull(hex) ?: fallback
 
     fun contrastContentColor(background: Color): Color =
-        if (background.luminance() > 0.42f) Color(0xFF0F172A) else Color(0xFFF1F5F9)
+        if (background.luminance() > 0.42f) Color(0xFF0D201A) else Color(0xFFECFDF5)
 
-    fun goalUrgencyColor(stage: GoalUrgencyStage): Color = when (stage) {
-        GoalUrgencyStage.COMPLETED -> Color(0xFF34D399)
-        GoalUrgencyStage.GREEN -> Color(0xFF10B981)
-        GoalUrgencyStage.YELLOW -> Color(0xFFFACC15)
-        GoalUrgencyStage.ORANGE -> Color(0xFFFB923C)
-        GoalUrgencyStage.RED -> Color(0xFFFB7185)
+    fun goalUrgencyColor(stage: GoalUrgencyStage, isDark: Boolean = true): Color = when (stage) {
+        GoalUrgencyStage.COMPLETED -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+        GoalUrgencyStage.GREEN -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+        GoalUrgencyStage.YELLOW -> if (isDark) Color(0xFFF5D061) else Color(0xFFB45309)
+        GoalUrgencyStage.ORANGE -> if (isDark) Color(0xFFF5B841) else Color(0xFFC2410C)
+        GoalUrgencyStage.RED -> if (isDark) Color(0xFFF26B7A) else Color(0xFFBE123C)
     }
 
-    fun urgencyColor(urgency: String): Color = when (urgency.uppercase()) {
-        "CRITICAL" -> Color(0xFFFB7185)
-        "HIGH" -> Color(0xFFFB923C)
-        "MEDIUM" -> Color(0xFF60A5FA)
-        else -> Color(0xFF94A3B8)
+    fun urgencyColor(urgency: String, isDark: Boolean = true): Color = when (urgency.uppercase()) {
+        "CRITICAL" -> if (isDark) Color(0xFFF26B7A) else Color(0xFFBE123C)
+        "HIGH" -> if (isDark) Color(0xFFF5B841) else Color(0xFFB45309)
+        "MEDIUM" -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+        else -> if (isDark) Color(0xFF9BB0A8) else Color(0xFF4B635A)
     }
 }

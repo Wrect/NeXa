@@ -186,29 +186,29 @@ private fun CalendarDayCell(
     val pinColor = ColorUtils.parseHexOrNull(visuals.pinnedNoteColorHex)
 
     val bgColor = when {
-        pinColor != null -> pinColor.copy(alpha = 0.28f)
-        visuals.hasDelayed -> Color(0xD91E293B)
-        visuals.hasRolledOver -> rolloverColor.copy(alpha = settings.rolloverIntensity.coerceIn(0.16f, 0.38f))
+        pinColor != null -> pinColor.copy(alpha = if (g.isDark) 0.28f else 0.22f)
+        visuals.hasDelayed -> g.delayedSurface
+        visuals.hasRolledOver -> g.rolledSurface
         visuals.highestGoalUrgency != null && visuals.highestGoalUrgency != GoalUrgencyStage.COMPLETED ->
-            ColorUtils.goalUrgencyColor(visuals.highestGoalUrgency).copy(alpha = 0.24f)
-        visuals.isLeverageDay -> g.neonAmber.copy(alpha = 0.22f)
-        visuals.hasFrequentUnder7Days -> g.neonCyan.copy(alpha = 0.20f)
+            ColorUtils.goalUrgencyColor(visuals.highestGoalUrgency, g.isDark).copy(alpha = 0.22f)
+        visuals.isLeverageDay -> g.neonAmber.copy(alpha = 0.18f)
+        visuals.hasFrequentUnder7Days -> g.neonCyan.copy(alpha = 0.16f)
         visuals.customTaskTintHex != null ->
-            ColorUtils.parseHex(visuals.customTaskTintHex, g.neonCyan).copy(alpha = 0.20f)
-        isSelected -> g.neonCyan.copy(alpha = 0.22f)
+            ColorUtils.parseHex(visuals.customTaskTintHex, g.neonCyan).copy(alpha = 0.18f)
+        isSelected -> g.neonCyan.copy(alpha = 0.20f)
         else -> g.glassSurface
     }
 
     val borderColor = when {
         isSelected -> g.neonCyan
         isToday -> g.neonIndigo
-        visuals.hasDelayed -> g.neonCoral.copy(alpha = 0.65f)
+        visuals.hasDelayed -> g.delayedBorder
         pinColor != null -> pinColor
-        visuals.hasRolledOver -> rolloverColor
-        else -> g.glassBorderTop.copy(alpha = 0.40f)
+        visuals.hasRolledOver -> g.rolledBorder
+        else -> g.glassBorderTop.copy(alpha = 0.35f)
     }
 
-    val textColor = if (visuals.hasDelayed) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
+    val textColor = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier = Modifier

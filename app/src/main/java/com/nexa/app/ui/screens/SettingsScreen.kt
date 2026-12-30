@@ -45,6 +45,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: NexaSettings,
@@ -61,6 +62,11 @@ fun SettingsScreen(
     onSetUnscheduledOpacity: (Float) -> Unit,
     onSetDarkTheme: (Boolean) -> Unit,
     onSetCompactDensity: (Boolean) -> Unit,
+    onSetThemePreset: (String) -> Unit = {},
+    onSetCustomAccentHex: (String) -> Unit = {},
+    onSetGlassOpacity: (Float) -> Unit = {},
+    onSetAuroraIntensity: (Float) -> Unit = {},
+    onSetSpecularRimEnabled: (Boolean) -> Unit = {},
     onImportJson: () -> Unit,
     onExportJson: () -> Unit
 ) {
@@ -70,6 +76,7 @@ fun SettingsScreen(
 
     var showRolloverColorPicker by remember { mutableStateOf(false) }
     var showUnschedColorPicker by remember { mutableStateOf(false) }
+    var showCustomAccentPicker by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -187,10 +194,11 @@ fun SettingsScreen(
         }
 
         item(key = "appearance") {
-            SettingsCard("Appearance") {
+            val activePreset = com.nexa.app.ui.theme.NexaThemePreset.fromKey(settings.themePreset)
+            SettingsCard("Themes, Custom Color & Effects") {
                 ToggleRow(
                     title = "Dark Theme",
-                    subtitle = "Obsidian glass dark (#05070D) vs soft glass light (#EAF0F9)",
+                    subtitle = "Deep obsidian glass vs crisp alabaster light",
                     checked = settings.isDarkTheme,
                     onCheckedChange = onSetDarkTheme
                 )
@@ -199,6 +207,73 @@ fun SettingsScreen(
                     subtitle = "Tighter vertical padding on task lists",
                     checked = settings.isCompactDensity,
                     onCheckedChange = onSetCompactDensity
+                )
+                Text(
+                    "Color Theme Preset",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    com.nexa.app.ui.theme.NexaThemePreset.entries.forEach { preset ->
+                        val selected = activePreset == preset
+                        val swatch = if (preset == com.nexa.app.ui.theme.NexaThemePreset.CUSTOM) {
+                            com.nexa.app.ui.theme.ColorUtils.parseHex(settings.customAccentHex, Color(0xFF34D399))
+                        } else {
+                            com.nexa.app.ui.theme.ColorUtils.parseHex(preset.primaryHex, Color(0xFF34D399))
+                        }
+                        androidx.compose.material3.FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onSetThemePreset(preset.name)
+                                if (preset == com.nexa.app.ui.theme.NexaThemePreset.CUSTOM) {
+                                    showCustomAccentPicker = true
+                                }
+                            },
+                            leadingIcon = {
+                                Surface(
+                                    color = swatch,
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    modifier = Modifier.width(10.dp)
+                                ) {
+                                    Spacer(Modifier.padding(5.dp))
+                                }
+                            },
+                            label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showCustomAccentPicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Custom Theme Accent: ${settings.customAccentHex}")
+                }
+                Text(
+                    "Glass Frost Opacity (${(settings.glassOpacity * 100).toInt()}%)",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Slider(
+                    value = settings.glassOpacity,
+                    onValueChange = onSetGlassOpacity,
+                    valueRange = 0.30f..0.85f
+                )
+                Text(
+                    "Ambient Aurora Glow (${(settings.auroraIntensity * 100).toInt()}%)",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Slider(
+                    value = settings.auroraIntensity,
+                    onValueChange = onSetAuroraIntensity,
+                    valueRange = 0f..1.5f
+                )
+                ToggleRow(
+                    title = "Specular Rim Highlights",
+                    subtitle = "Crisp light-catching top edges on glass cards",
+                    checked = settings.specularRimEnabled,
+                    onCheckedChange = onSetSpecularRimEnabled
                 )
             }
         }
@@ -250,6 +325,22 @@ fun SettingsScreen(
             onSelect = { hex ->
                 if (hex != null) onSetUnscheduledColor(hex)
                 showUnschedColorPicker = false
+            }
+        )
+    }
+
+    if (showCustomAccentPicker) {
+        ColorPickerDialog(
+            title = "Custom Theme Accent Color",
+            initialHex = settings.customAccentHex,
+            allowClear = false,
+            onDismiss = { showCustomAccentPicker = false },
+            onSelect = { hex ->
+                if (hex != null) {
+                    onSetCustomAccentHex(hex)
+                    onSetThemePreset(com.nexa.app.ui.theme.NexaThemePreset.CUSTOM.name)
+                }
+                showCustomAccentPicker = false
             }
         )
     }

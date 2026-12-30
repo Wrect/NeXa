@@ -501,3 +501,212 @@ fun ReviewPopupDialog(
         }
     )
 }
+
+@Composable
+fun DailyCheckInDialog(
+    logicalDate: String,
+    tasks: List<com.nexa.app.data.db.TaskEntity>,
+    completedTaskIds: Set<String>,
+    goals: List<com.nexa.app.domain.GoalUiModel>,
+    detoxHabits: List<com.nexa.app.domain.DetoxHabitUiModel>,
+    onToggleTask: (com.nexa.app.data.db.TaskEntity, Boolean) -> Unit,
+    onToggleGoal: (com.nexa.app.data.db.GoalEntity) -> Unit,
+    onLogDetox: (com.nexa.app.data.db.DetoxHabitEntity, String) -> Unit,
+    onDismiss: () -> Unit,
+    onGoToToday: () -> Unit
+) {
+    val g = LocalNexaGlass.current
+    val pendingTasks = remember(tasks, logicalDate) {
+        val today = LogicalDayEngine.parseDateOrNull(logicalDate) ?: LogicalDayEngine.currentLogicalDate()
+        tasks.filter { it.taskType != "UNSCHEDULED" && LogicalDayEngine.shouldTaskAppearOnDate(it, today) }
+            .sortedBy { it.id in completedTaskIds || it.isCompleted }
+    }
+    val activeGoals = remember(goals) {
+        goals.sortedBy { it.entity.isCompleted }.take(4)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = g.glassSurfaceStrong,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "DAILY CHECK-IN · 08:00 AM ENGINE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = g.neonCyan,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Briefing · $logicalDate",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "ci_tasks_head") {
+                    val remaining = pendingTasks.count {
+                        val done = if (it.taskType == "DAILY" || it.taskType == "FREQUENT") it.id in completedTaskIds else it.isCompleted
+                        !done
+                    }
+                    Text(
+                        text = "TODAY'S TASKS ($remaining pending)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = g.subtleText
+                    )
+                }
+                if (pendingTasks.isEmpty()) {
+                    item(key = "ci_tasks_empty") {
+                        Text("No tasks scheduled for today.", style = MaterialTheme.typography.bodySmall, color = g.subtleText)
+                    }
+                } else {
+                    items(pendingTasks, key = { "ci_t_${it.id}" }) { task ->
+                        val isDone = if (task.taskType == "DAILY" || task.taskType == "FREQUENT") {
+                            task.id in completedTaskIds
+                        } else task.isCompleted
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                                .clickable { onToggleTask(task, !isDone) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = isDone,
+                                onCheckedChange = { onToggleTask(task, !isDone) },
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = task.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textDecoration = if (isDone) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None,
+                                    color = if (isDone) g.subtleText else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${task.taskType.replace("_", " ")} · ${task.urgency}${if (task.isRolledOver) " · Rolled Over" else ""}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (task.isRolledOver) g.neonAmber else g.subtleText
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activeGoals.isNotEmpty()) {
+                    item(key = "ci_goals_head") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "HORIZON GOALS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = g.subtleText
+                        )
+                    }
+                    items(activeGoals, key = { "ci_g_${it.entity.id}" }) { goalUi ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                                .clickable { onToggleGoal(goalUi.entity) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = goalUi.entity.isCompleted,
+                                onCheckedChange = { onToggleGoal(goalUi.entity) },
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = goalUi.entity.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textDecoration = if (goalUi.entity.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None
+                                )
+                                Text(
+                                    text = if (goalUi.entity.isCompleted) "Completed" else if (goalUi.daysRemaining < 0) "Overdue ${-goalUi.daysRemaining}d" else "${goalUi.daysRemaining}d left",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ColorUtils.goalUrgencyColor(goalUi.urgencyStage, g.isDark)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (detoxHabits.isNotEmpty()) {
+                    item(key = "ci_detox_head") {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "DETOX CHECK-IN",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = g.subtleText
+                        )
+                    }
+                    items(detoxHabits, key = { "ci_d_${it.entity.id}" }) { habitUi ->
+                        val loggedToday = habitUi.logs.any { it.logicalDate == logicalDate && (it.eventType == "CLEAN" || it.eventType == "LEVERAGE_OK") }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(habitUi.entity.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${habitUi.cleanDays}d clean" + if (loggedToday) " · Logged ✓" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = g.neonCyan
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Button(
+                                    enabled = !loggedToday,
+                                    onClick = { onLogDetox(habitUi.entity, "CLEAN") },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text(if (loggedToday) "Done" else "Clean", style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (habitUi.isLeverageDayToday && !loggedToday) {
+                                    OutlinedButton(
+                                        onClick = { onLogDetox(habitUi.entity, "LEVERAGE_OK") },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("Lev OK", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { onLogDetox(habitUi.entity, "SKIP") },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(28.dp)
+                                ) {
+                                    Text("Skip", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onGoToToday) { Text("Go to Today") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Later") }
+        }
+    )
+}

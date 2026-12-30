@@ -284,9 +284,9 @@ fun PersonalNotesScreen(
             } else if (isGridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(filtered, key = { it.entity.id }) { note ->
                         PersonalNoteCard(
@@ -306,8 +306,8 @@ fun PersonalNotesScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(filtered, key = { it.entity.id }) { note ->
                         PersonalNoteCard(

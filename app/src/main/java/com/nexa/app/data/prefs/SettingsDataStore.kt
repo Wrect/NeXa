@@ -30,7 +30,13 @@ data class NexaSettings(
     val uncheckedAlertHour: Int = 0,
     val uncheckedAlertMinute: Int = 0,
     val lastProcessedLogicalDate: String = "",
-    val personalNotesGridMode: Boolean = false
+    val lastDailyCheckInLogicalDate: String = "",
+    val personalNotesGridMode: Boolean = false,
+    val themePreset: String = "OBSIDIAN_EMERALD",
+    val customAccentHex: String = "#34D399",
+    val glassOpacity: Float = 0.56f,
+    val auroraIntensity: Float = 1.0f,
+    val specularRimEnabled: Boolean = true
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -49,7 +55,13 @@ class SettingsDataStore(private val context: Context) {
         val UNCHECKED_ALERT_HOUR = intPreferencesKey("unchecked_alert_hour")
         val UNCHECKED_ALERT_MINUTE = intPreferencesKey("unchecked_alert_minute")
         val LAST_PROCESSED_LOGICAL_DATE = stringPreferencesKey("last_processed_logical_date")
+        val LAST_DAILY_CHECKIN_LOGICAL_DATE = stringPreferencesKey("last_daily_checkin_logical_date")
         val PERSONAL_NOTES_GRID_MODE = booleanPreferencesKey("personal_notes_grid_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val CUSTOM_ACCENT_HEX = stringPreferencesKey("custom_accent_hex")
+        val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
+        val AURORA_INTENSITY = floatPreferencesKey("aurora_intensity")
+        val SPECULAR_RIM_ENABLED = booleanPreferencesKey("specular_rim_enabled")
     }
 
     val settingsFlow: Flow<NexaSettings> = context.dataStore.data.map { prefs ->
@@ -68,7 +80,13 @@ class SettingsDataStore(private val context: Context) {
             uncheckedAlertHour = prefs[Keys.UNCHECKED_ALERT_HOUR] ?: 0,
             uncheckedAlertMinute = prefs[Keys.UNCHECKED_ALERT_MINUTE] ?: 0,
             lastProcessedLogicalDate = prefs[Keys.LAST_PROCESSED_LOGICAL_DATE] ?: "",
-            personalNotesGridMode = prefs[Keys.PERSONAL_NOTES_GRID_MODE] ?: false
+            lastDailyCheckInLogicalDate = prefs[Keys.LAST_DAILY_CHECKIN_LOGICAL_DATE] ?: "",
+            personalNotesGridMode = prefs[Keys.PERSONAL_NOTES_GRID_MODE] ?: false,
+            themePreset = prefs[Keys.THEME_PRESET] ?: "OBSIDIAN_EMERALD",
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX] ?: "#34D399",
+            glassOpacity = prefs[Keys.GLASS_OPACITY] ?: 0.56f,
+            auroraIntensity = prefs[Keys.AURORA_INTENSITY] ?: 1.0f,
+            specularRimEnabled = prefs[Keys.SPECULAR_RIM_ENABLED] ?: true
         )
     }
 
@@ -129,7 +147,31 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.LAST_PROCESSED_LOGICAL_DATE] = dateStr }
     }
 
+    suspend fun setLastDailyCheckInLogicalDate(dateStr: String) {
+        context.dataStore.edit { it[Keys.LAST_DAILY_CHECKIN_LOGICAL_DATE] = dateStr }
+    }
+
     suspend fun setPersonalNotesGridMode(grid: Boolean) {
         context.dataStore.edit { it[Keys.PERSONAL_NOTES_GRID_MODE] = grid }
+    }
+
+    suspend fun setThemePreset(presetName: String) {
+        context.dataStore.edit { it[Keys.THEME_PRESET] = presetName }
+    }
+
+    suspend fun setCustomAccentHex(hex: String) {
+        context.dataStore.edit { it[Keys.CUSTOM_ACCENT_HEX] = hex }
+    }
+
+    suspend fun setGlassOpacity(opacity: Float) {
+        context.dataStore.edit { it[Keys.GLASS_OPACITY] = opacity.coerceIn(0.30f, 0.85f) }
+    }
+
+    suspend fun setAuroraIntensity(intensity: Float) {
+        context.dataStore.edit { it[Keys.AURORA_INTENSITY] = intensity.coerceIn(0f, 1.5f) }
+    }
+
+    suspend fun setSpecularRimEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SPECULAR_RIM_ENABLED] = enabled }
     }
 }

@@ -119,8 +119,8 @@ fun DetoxScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(10.dp, 6.dp, 10.dp, 80.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(10.dp, 6.dp, 10.dp, 112.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(habits, key = { it.entity.id }) { ui ->
                     DetoxHabitCard(
@@ -199,31 +199,82 @@ private fun DetoxHabitCard(
     onRequestBreach: () -> Unit
 ) {
     val g = LocalNexaGlass.current
-    var showLogs by remember(ui.entity.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Determine current active badge displayed as the hero icon until the next badge arrives
+    val currentBadge = ui.earnedPositiveBadges.lastOrNull()
+        ?: ui.negativeBadges.lastOrNull { it.key == "neg_breach" }
+    val nextMilestone = remember(ui.cleanDays) {
+        com.nexa.app.domain.DetoxCalculator.positiveMilestones
+            .firstOrNull { (it.milestoneDays ?: Int.MAX_VALUE) > ui.cleanDays }
+    }
+    val badgeResId = remember(currentBadge?.drawableName) {
+        currentBadge?.drawableName?.let { name ->
+            context.resources.getIdentifier(name, "drawable", context.packageName)
+        } ?: 0
+    }
+    val nextTargetDays = nextMilestone?.milestoneDays ?: (ui.cleanDays.coerceAtLeast(1L).toInt())
+    val milestoneRatio = if (nextMilestone != null && nextTargetDays > 0) {
+        (ui.cleanDays.toFloat() / nextTargetDays.toFloat()).coerceIn(0f, 1f)
+    } else 1f
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(tween(180))
             .nexaGlassPanel(
-                shape = RoundedCornerShape(14.dp),
-                accentBorder = if (ui.isLeverageDayToday) g.neonAmber else g.neonCyan.copy(alpha = 0.45f)
+                shape = RoundedCornerShape(18.dp),
+                accentBorder = if (ui.isLeverageDayToday) g.neonAmber else g.neonCyan.copy(alpha = 0.40f)
             )
             .clickable(onClick = onToggleExpand),
         color = Color.Transparent
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Hero current badge icon (displayed until the next milestone badge arrives)
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .nexaGlassPanel(
+                            shape = RoundedCornerShape(15.dp),
+                            strong = true,
+                            accentBorder = if (currentBadge?.isPositive == false) g.neonCoral else g.neonCyan
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (badgeResId != 0) {
+                        Image(
+                            painter = painterResource(id = badgeResId),
+                            contentDescription = currentBadge?.title ?: "Current Badge",
+                            modifier = Modifier.size(34.dp)
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "${ui.cleanDays}D",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = g.neonCyan
+                            )
+                            Text(
+                                text = "START",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = g.subtleText
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             ui.entity.name,
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -231,54 +282,103 @@ private fun DetoxHabitCard(
                         if (ui.isLeverageDayToday) {
                             Surface(
                                 color = g.neonAmber.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(5.dp),
-                                modifier = Modifier.border(0.5.dp, g.neonAmber.copy(alpha = 0.40f), RoundedCornerShape(5.dp))
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.border(0.5.dp, g.neonAmber.copy(alpha = 0.40f), RoundedCornerShape(6.dp))
                             ) {
                                 Text(
-                                    "Leverage Day",
+                                    "Leverage",
                                     color = g.neonAmber,
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${ui.cleanDays}d ${ui.cleanHoursRemainder}h clean",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = g.neonCyan,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val totalBadges = ui.earnedPositiveBadges.size + ui.negativeBadges.size
-                        if (!isExpanded && totalBadges > 0) {
-                            Text(
-                                text = "· $totalBadges badge(s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = g.subtleText
+                    Text(
+                        text = "${ui.cleanDays}d ${ui.cleanHoursRemainder}h clean · ${currentBadge?.title ?: "First badge at 1d"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = g.neonCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    // Progress bar toward next badge
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .nexaGlassPanel(shape = RoundedCornerShape(999.dp))
+                    ) {
+                        androidx.compose.foundation.Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                        ) {
+                            drawRect(color = if (g.isDark) Color(0x22FFFFFF) else Color(0x1A0D201A))
+                            drawRect(
+                                color = g.neonCyan,
+                                size = androidx.compose.ui.geometry.Size(size.width * milestoneRatio, size.height)
                             )
                         }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(
-                        onClick = onLogClean,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text("Clean", style = MaterialTheme.typography.labelSmall)
+                    if (nextMilestone != null) {
+                        Text(
+                            text = "${(nextTargetDays - ui.cleanDays).coerceAtLeast(0)}d until ${nextMilestone.title} badge",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = g.subtleText
+                        )
                     }
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "Collapse habit" else "Expand habit",
-                        tint = g.subtleText,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
+            // Action row (Slip option intentionally removed)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Button(
+                    onClick = onLogClean,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text("Clean", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
+                if (ui.isLeverageDayToday) {
+                    OutlinedButton(
+                        onClick = onLogLeverageOk,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Leverage OK", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onLogSkip,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text("Skip", style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(
+                    onClick = onRequestBreach,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = g.neonCoral),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Text("Breach", style = MaterialTheme.typography.labelSmall)
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                }
+            }
+
+            // Rules & stats
             AnimatedVisibility(visible = isExpanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (ui.entity.regularRule.isNotBlank()) {
                         Text("Rule: ${ui.entity.regularRule}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -293,13 +393,11 @@ private fun DetoxHabitCard(
                     if (ui.entity.replacementAction.isNotBlank()) {
                         Text("Replacement: ${ui.entity.replacementAction}", style = MaterialTheme.typography.bodySmall)
                     }
-
                     Text(
-                        text = "Clean: ${ui.totalClean} · Skips: ${ui.totalSkips} · Slips: ${ui.totalSlips} · Breaches: ${ui.totalBreaches}",
+                        text = "Clean: ${ui.totalClean} · Skips: ${ui.totalSkips} · Breaches: ${ui.totalBreaches}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = g.subtleText
                     )
-
                     if (ui.earnedPositiveBadges.isNotEmpty() || ui.negativeBadges.isNotEmpty()) {
                         Row(
                             modifier = Modifier
@@ -307,84 +405,84 @@ private fun DetoxHabitCard(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            ui.earnedPositiveBadges.forEach { badge ->
-                                BadgeChip(badge)
-                            }
-                            ui.negativeBadges.forEach { badge ->
-                                BadgeChip(badge)
-                            }
+                            ui.earnedPositiveBadges.forEach { badge -> BadgeChip(badge) }
+                            ui.negativeBadges.forEach { badge -> BadgeChip(badge) }
                         }
                     }
+                }
+            }
 
-                    if (ui.logs.isNotEmpty()) {
-                        TextButton(
-                            onClick = { showLogs = !showLogs },
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                            modifier = Modifier.height(26.dp)
-                        ) {
-                            Text(
-                                if (showLogs) "Hide Log History (${ui.logs.size})" else "Show Log History (${ui.logs.size})",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+            // Full visible Streak & Breach History timeline (no truncation, always visible)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nexaGlassPanel(shape = RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "FULL STREAK & BREACH HISTORY (${ui.logs.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = g.subtleText
+                )
+                if (ui.logs.isEmpty()) {
+                    Text(
+                        text = "Streak started · No events logged yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = g.subtleText
+                    )
+                } else {
+                    ui.logs.forEach { entry ->
+                        val tint = when (entry.eventType) {
+                            "LEVERAGE_BREACH", "SLIP" -> g.neonCoral
+                            "SKIP" -> g.neonAmber
+                            "LEVERAGE_OK" -> g.neonIndigo
+                            else -> g.neonCyan
                         }
-                        AnimatedVisibility(visible = showLogs) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                ui.logs.take(30).forEach { entry ->
-                                    val tint = when (entry.eventType) {
-                                        "SLIP", "LEVERAGE_BREACH" -> g.neonCoral
-                                        "SKIP" -> g.neonAmber
-                                        else -> g.neonMint
-                                    }
+                        val label = when (entry.eventType) {
+                            "LEVERAGE_BREACH" -> "Leverage Breach (Streak Reset)"
+                            "LEVERAGE_OK" -> "Leverage OK"
+                            "SKIP" -> "Skipped Day"
+                            "CLEAN" -> "Clean Day"
+                            else -> entry.eventType
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    color = tint,
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.size(7.dp)
+                                ) {}
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${entry.logicalDate} · ${entry.eventType}${if (entry.note.isNotBlank()) " — ${entry.note}" else ""}",
+                                        text = label,
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = tint
                                     )
+                                    if (entry.note.isNotBlank()) {
+                                        Text(
+                                            text = entry.note,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = g.subtleText
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (ui.isLeverageDayToday) {
-                            OutlinedButton(
-                                onClick = onLogLeverageOk,
-                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text("Leverage OK", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onLogSkip,
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Skip", style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(
-                            onClick = onLogSlip,
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Slip", style = MaterialTheme.typography.labelSmall)
-                        }
-                        OutlinedButton(
-                            onClick = onRequestBreach,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = g.neonCoral),
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Breach", style = MaterialTheme.typography.labelSmall)
-                        }
-                        IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(16.dp))
-                        }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                            Text(
+                                text = entry.logicalDate,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = g.subtleText
+                            )
                         }
                     }
                 }

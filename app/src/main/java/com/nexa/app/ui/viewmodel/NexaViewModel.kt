@@ -180,6 +180,10 @@ class NexaViewModel(application: Application) : AndroidViewModel(application) {
             if (snap.appLockEnabled) {
                 _isLocked.value = true
             }
+            val todayStr = LogicalDayEngine.currentLogicalDate().toString()
+            if (snap.hasCompletedOnboarding && snap.lastDailyCheckInLogicalDate != todayStr) {
+                _showReviewPopup.value = true
+            }
         }
     }
 
@@ -262,6 +266,7 @@ class NexaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissReviewPopup() {
         _showReviewPopup.value = false
+        markDailyCheckInSeen()
     }
 
     // Settings updates
@@ -275,6 +280,18 @@ class NexaViewModel(application: Application) : AndroidViewModel(application) {
     fun setUnscheduledColor(hex: String) = viewModelScope.launch { prefs.setUnscheduledColorHex(hex) }
     fun setUnscheduledOpacity(opacity: Float) = viewModelScope.launch { prefs.setUnscheduledOpacity(opacity) }
     fun setPersonalNotesGridMode(grid: Boolean) = viewModelScope.launch { prefs.setPersonalNotesGridMode(grid) }
+    fun setThemePreset(presetName: String) = viewModelScope.launch { prefs.setThemePreset(presetName) }
+    fun setCustomAccentHex(hex: String) = viewModelScope.launch { prefs.setCustomAccentHex(hex) }
+    fun setGlassOpacity(opacity: Float) = viewModelScope.launch { prefs.setGlassOpacity(opacity) }
+    fun setAuroraIntensity(intensity: Float) = viewModelScope.launch { prefs.setAuroraIntensity(intensity) }
+    fun setSpecularRimEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setSpecularRimEnabled(enabled) }
+
+    fun quickRollToNextDay(task: TaskEntity, baseDate: LocalDate) = viewModelScope.launch {
+        val anchor = LogicalDayEngine.parseDateOrNull(task.scheduledDate) ?: baseDate
+        val nextDate = anchor.plusDays(1).toString()
+        repo.quickRollTaskToNextDay(task, nextDate)
+        _statusMessage.value = "Rolled '${task.title}' → $nextDate"
+    }
 
     fun setUncheckedAlertEnabled(enabled: Boolean) = viewModelScope.launch {
         prefs.setUncheckedAlertEnabled(enabled)
@@ -421,7 +438,20 @@ class NexaViewModel(application: Application) : AndroidViewModel(application) {
         minutesUsed: Int? = null
     ) = viewModelScope.launch {
         val dateStr = LogicalDayEngine.currentLogicalDate().toString()
+        if (eventType == "CLEAN") {
+            val alreadyCleanToday = detoxLogs.value.any {
+                it.habitId == habit.id && it.logicalDate == dateStr && it.eventType == "CLEAN"
+            }
+            if (alreadyCleanToday) {
+                _statusMessage.value = "${habit.name}: Already logged Clean today"
+                return@launch
+            }
+        }
         repo.logDetoxEvent(habit, dateStr, eventType, note, minutesUsed)
+    }
+
+    fun markDailyCheckInSeen() = viewModelScope.launch {
+        prefs.setLastDailyCheckInLogicalDate(LogicalDayEngine.currentLogicalDate().toString())
     }
 
     // Daily Anchors

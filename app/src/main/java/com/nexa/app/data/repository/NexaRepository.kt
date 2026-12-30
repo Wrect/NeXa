@@ -301,6 +301,24 @@ class NexaRepository(
         }
     }
 
+    suspend fun quickRollTaskToNextDay(task: TaskEntity, newDate: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val prevDate = task.scheduledDate
+            db.taskDao().upsert(
+                task.copy(
+                    scheduledDate = newDate,
+                    originalDate = task.originalDate ?: prevDate,
+                    isRolledOver = true,
+                    updatedAtEpochMs = now
+                )
+            )
+            db.taskHistoryDao().insert(
+                TaskHistoryEntity(0, task.id, now, "rolled_next_day", prevDate, newDate)
+            )
+        }
+    }
+
     suspend fun scheduleUnscheduledTask(task: TaskEntity, targetDate: String) {
         val now = System.currentTimeMillis()
         db.withTransaction {

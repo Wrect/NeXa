@@ -9,9 +9,38 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+
+enum class NexaThemePreset(
+    val label: String,
+    val primaryHex: String,
+    val secondaryHex: String
+) {
+    OBSIDIAN_EMERALD("Obsidian Emerald", "#34D399", "#2DD4BF"),
+    GLACIER_SLATE("Glacier Slate", "#38BDF8", "#60A5FA"),
+    MIDNIGHT_AMBER("Midnight Amber", "#F5B841", "#FB923C"),
+    CRIMSON_VELVET("Crimson Velvet", "#FB7185", "#F43F5E"),
+    ARCTIC_TEAL("Arctic Teal", "#2DD4BF", "#22D3EE"),
+    ROYAL_INDIGO("Royal Indigo", "#818CF8", "#A78BFA"),
+    SOLARIS_ROSE("Solaris Rose", "#F472B6", "#FB7185"),
+    CUSTOM("Custom", "#34D399", "#2DD4BF");
+
+    companion object {
+        fun fromKey(key: String?): NexaThemePreset =
+            entries.firstOrNull { it.name == key } ?: OBSIDIAN_EMERALD
+    }
+}
+
+@Immutable
+data class NexaVisualEffects(
+    val glassOpacity: Float = 0.56f,       // 0.30f..0.85f
+    val auroraIntensity: Float = 1.0f,     // 0.0f..1.5f
+    val specularRimEnabled: Boolean = true
+)
 
 @Immutable
 data class NexaGlassTokens(
@@ -22,135 +51,144 @@ data class NexaGlassTokens(
     val ambientBottomLeft: Color,
     val glassSurface: Color,
     val glassSurfaceStrong: Color,
+    val glassSurfaceElevated: Color,
     val glassHighlightTop: Color,
     val glassHighlightBottom: Color,
     val glassBorderTop: Color,
     val glassBorderBottom: Color,
     val dockSurface: Color,
-    val neonCyan: Color,
-    val neonIndigo: Color,
-    val neonMint: Color,
-    val neonAmber: Color,
-    val neonCoral: Color,
+    val delayedSurface: Color,
+    val delayedBorder: Color,
+    val rolledSurface: Color,
+    val rolledBorder: Color,
+    val auroraIntensity: Float,
+    val specularRimEnabled: Boolean,
+    // Primary & semantic accents (mapped from active preset or custom hex)
+    val neonCyan: Color,    // Primary Hero Accent
+    val neonIndigo: Color,  // Secondary Accent
+    val neonMint: Color,    // Success
+    val neonAmber: Color,   // Warning / Leverage / Rollover
+    val neonCoral: Color,   // Alert / Breach / Urgent
     val subtleText: Color
 )
 
 val LocalNexaGlass = staticCompositionLocalOf {
-    DarkGlassTokens
+    buildGlassTokens(
+        darkTheme = true,
+        preset = NexaThemePreset.OBSIDIAN_EMERALD,
+        customAccentHex = "#34D399",
+        effects = NexaVisualEffects()
+    )
 }
 
-private val DarkGlassTokens = NexaGlassTokens(
-    isDark = true,
-    baseBackground = Color(0xFF05070D),
-    ambientTopLeft = Color(0xFF0B2F4D),
-    ambientMidRight = Color(0xFF19123B),
-    ambientBottomLeft = Color(0xFF07282E),
-    glassSurface = Color(0xCC0D1422),
-    glassSurfaceStrong = Color(0xE60F172A),
-    glassHighlightTop = Color(0x0EFFFFFF),
-    glassHighlightBottom = Color(0x02FFFFFF),
-    glassBorderTop = Color(0x3838BDF8),
-    glassBorderBottom = Color(0x16FFFFFF),
-    dockSurface = Color(0xEB0A101D),
-    neonCyan = Color(0xFF38BDF8),
-    neonIndigo = Color(0xFF818CF8),
-    neonMint = Color(0xFF34D399),
-    neonAmber = Color(0xFFFBBF24),
-    neonCoral = Color(0xFFFB7185),
-    subtleText = Color(0xFF94A3B8)
-)
+fun buildGlassTokens(
+    darkTheme: Boolean,
+    preset: NexaThemePreset,
+    customAccentHex: String,
+    effects: NexaVisualEffects
+): NexaGlassTokens {
+    val rawPrimary = if (preset == NexaThemePreset.CUSTOM) {
+        ColorUtils.parseHex(customAccentHex, Color(0xFF34D399))
+    } else {
+        ColorUtils.parseHex(preset.primaryHex, Color(0xFF34D399))
+    }
+    val rawSecondary = if (preset == NexaThemePreset.CUSTOM) {
+        lerp(rawPrimary, if (darkTheme) Color(0xFF2DD4BF) else Color(0xFF0F766E), 0.35f)
+    } else {
+        ColorUtils.parseHex(preset.secondaryHex, Color(0xFF2DD4BF))
+    }
 
-private val LightGlassTokens = NexaGlassTokens(
-    isDark = false,
-    baseBackground = Color(0xFFEAF0F9),
-    ambientTopLeft = Color(0xFFBFDBFE),
-    ambientMidRight = Color(0xFFD9D6FE),
-    ambientBottomLeft = Color(0xFFCCFBF1),
-    glassSurface = Color(0xC2FFFFFF),
-    glassSurfaceStrong = Color(0xE3FFFFFF),
-    glassHighlightTop = Color(0xE6FFFFFF),
-    glassHighlightBottom = Color(0x66FFFFFF),
-    glassBorderTop = Color(0xFFFFFFFF),
-    glassBorderBottom = Color(0x4764748B),
-    dockSurface = Color(0xDCF8FAFC),
-    neonCyan = Color(0xFF0284C7),
-    neonIndigo = Color(0xFF4F46E5),
-    neonMint = Color(0xFF059669),
-    neonAmber = Color(0xFFD97706),
-    neonCoral = Color(0xFFE11D48),
-    subtleText = Color(0xFF475569)
-)
+    val frost = effects.glassOpacity.coerceIn(0.30f, 0.85f)
+    val rimAlphaTop = if (effects.specularRimEnabled) (if (darkTheme) 0.30f else 0.95f) else 0.14f
+    val rimAlphaBot = if (darkTheme) 0.08f else 0.14f
 
-private val NexaDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF03111E),
-    primaryContainer = Color(0xFF102A43),
-    onPrimaryContainer = Color(0xFFD8F3FF),
-    secondary = Color(0xFF818CF8),
-    onSecondary = Color(0xFF0A0D2B),
-    secondaryContainer = Color(0xFF1C2047),
-    onSecondaryContainer = Color(0xFFE0E7FF),
-    tertiary = Color(0xFF34D399),
-    background = Color(0xFF05070D),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF0D1422),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF162033),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceContainerLowest = Color(0xFF05070D),
-    surfaceContainerLow = Color(0xFF0A101C),
-    surfaceContainer = Color(0xFF0E1626),
-    surfaceContainerHigh = Color(0xFF131D30),
-    surfaceContainerHighest = Color(0xFF1A263D),
-    outline = Color(0xFF283752),
-    outlineVariant = Color(0xFF1E2A40),
-    error = Color(0xFFFB7185)
-)
+    return if (darkTheme) {
+        val baseBg = lerp(Color(0xFF050809), rawPrimary, 0.055f)
+        val glassTint = lerp(Color(0xFF0B1316), rawPrimary, 0.09f)
+        val elevatedTint = lerp(Color(0xFF121E22), rawPrimary, 0.11f)
+        val accent = if (rawPrimary.luminance() < 0.25f) lerp(rawPrimary, Color.White, 0.35f) else rawPrimary
+        val secondary = if (rawSecondary.luminance() < 0.25f) lerp(rawSecondary, Color.White, 0.30f) else rawSecondary
 
-private val NexaLightColorScheme = lightColorScheme(
-    primary = Color(0xFF0284C7),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD9F0FF),
-    onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = Color(0xFF4F46E5),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF312E81),
-    tertiary = Color(0xFF059669),
-    background = Color(0xFFEAF0F9),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFDDE6F4),
-    onSurfaceVariant = Color(0xFF475569),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F7FC),
-    surfaceContainer = Color(0xFFEDF2FA),
-    surfaceContainerHigh = Color(0xFFE5ECF7),
-    surfaceContainerHighest = Color(0xFFDCE5F3),
-    outline = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFFCBD5E1),
-    error = Color(0xFFE11D48)
-)
+        NexaGlassTokens(
+            isDark = true,
+            baseBackground = baseBg,
+            ambientTopLeft = accent,
+            ambientMidRight = secondary,
+            ambientBottomLeft = lerp(Color(0xFF1E3A48), accent, 0.25f),
+            glassSurface = glassTint.copy(alpha = frost),
+            glassSurfaceStrong = glassTint.copy(alpha = (frost + 0.22f).coerceAtMost(0.92f)),
+            glassSurfaceElevated = elevatedTint.copy(alpha = (frost + 0.12f).coerceAtMost(0.88f)),
+            glassHighlightTop = Color.White.copy(alpha = if (effects.specularRimEnabled) 0.12f else 0.04f),
+            glassHighlightBottom = Color.White.copy(alpha = 0.01f),
+            glassBorderTop = lerp(Color.White, accent, 0.45f).copy(alpha = rimAlphaTop),
+            glassBorderBottom = Color.White.copy(alpha = rimAlphaBot),
+            dockSurface = baseBg.copy(alpha = (frost + 0.28f).coerceAtMost(0.92f)),
+            delayedSurface = Color(0x75441920),
+            delayedBorder = Color(0x5CF26B7A),
+            rolledSurface = Color(0x66523610),
+            rolledBorder = Color(0x61F5B841),
+            auroraIntensity = effects.auroraIntensity.coerceIn(0f, 1.5f),
+            specularRimEnabled = effects.specularRimEnabled,
+            neonCyan = accent,
+            neonIndigo = secondary,
+            neonMint = Color(0xFF34D399),
+            neonAmber = Color(0xFFF5B841),
+            neonCoral = Color(0xFFF26B7A),
+            subtleText = lerp(Color(0xFF9EB0AC), accent, 0.12f)
+        )
+    } else {
+        val baseBg = lerp(Color(0xFFEEF4F2), rawPrimary, 0.06f)
+        val accent = if (rawPrimary.luminance() > 0.55f) lerp(rawPrimary, Color(0xFF0A241C), 0.42f) else rawPrimary
+        val secondary = if (rawSecondary.luminance() > 0.55f) lerp(rawSecondary, Color(0xFF0F2F2B), 0.38f) else rawSecondary
+
+        NexaGlassTokens(
+            isDark = false,
+            baseBackground = baseBg,
+            ambientTopLeft = accent,
+            ambientMidRight = secondary,
+            ambientBottomLeft = Color(0xFF94A3B8),
+            glassSurface = Color.White.copy(alpha = (frost + 0.12f).coerceIn(0.45f, 0.90f)),
+            glassSurfaceStrong = Color.White.copy(alpha = (frost + 0.28f).coerceIn(0.68f, 0.96f)),
+            glassSurfaceElevated = lerp(Color.White, accent, 0.04f).copy(alpha = 0.88f),
+            glassHighlightTop = Color.White.copy(alpha = if (effects.specularRimEnabled) 0.92f else 0.65f),
+            glassHighlightBottom = Color.White.copy(alpha = 0.42f),
+            glassBorderTop = Color.White.copy(alpha = rimAlphaTop),
+            glassBorderBottom = Color(0xFF0F2D24).copy(alpha = rimAlphaBot),
+            dockSurface = Color(0xFFFAFCFB).copy(alpha = 0.88f),
+            delayedSurface = Color(0xD1FFECF0),
+            delayedBorder = Color(0x47BE123C),
+            rolledSurface = Color(0xD1FEF3D9),
+            rolledBorder = Color(0x47B45309),
+            auroraIntensity = effects.auroraIntensity.coerceIn(0f, 1.5f),
+            specularRimEnabled = effects.specularRimEnabled,
+            neonCyan = accent,
+            neonIndigo = secondary,
+            neonMint = Color(0xFF047857),
+            neonAmber = Color(0xFFB45309),
+            neonCoral = Color(0xFFBE123C),
+            subtleText = lerp(Color(0xFF3E554F), accent, 0.10f)
+        )
+    }
+}
 
 private val NexaTypography = Typography(
     titleLarge = TextStyle(
         fontSize = 19.sp,
         lineHeight = 24.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 0.5.sp
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontSize = 15.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.sp
     ),
     titleSmall = TextStyle(
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.05.sp
     ),
     bodyMedium = TextStyle(
         fontSize = 13.sp,
@@ -164,25 +202,72 @@ private val NexaTypography = Typography(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.1.sp
     ),
     labelSmall = TextStyle(
         fontSize = 10.sp,
         lineHeight = 13.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     )
 )
 
 @Composable
 fun NexaTheme(
     darkTheme: Boolean,
+    preset: NexaThemePreset = NexaThemePreset.OBSIDIAN_EMERALD,
+    customAccentHex: String = "#34D399",
+    effects: NexaVisualEffects = NexaVisualEffects(),
     content: @Composable () -> Unit
 ) {
-    val tokens = if (darkTheme) DarkGlassTokens else LightGlassTokens
+    val tokens = buildGlassTokens(darkTheme, preset, customAccentHex, effects)
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = tokens.neonCyan,
+            onPrimary = if (tokens.neonCyan.luminance() > 0.4f) Color(0xFF041A12) else Color.White,
+            primaryContainer = lerp(tokens.baseBackground, tokens.neonCyan, 0.22f),
+            onPrimaryContainer = Color(0xFFECFDF5),
+            secondary = tokens.neonIndigo,
+            onSecondary = Color(0xFF041A18),
+            secondaryContainer = lerp(tokens.baseBackground, tokens.neonIndigo, 0.22f),
+            onSecondaryContainer = Color(0xFFCCFBF1),
+            tertiary = tokens.neonMint,
+            background = tokens.baseBackground,
+            onBackground = Color(0xFFECFDF5),
+            surface = tokens.glassSurfaceStrong,
+            onSurface = Color(0xFFECFDF5),
+            surfaceVariant = tokens.glassSurfaceElevated,
+            onSurfaceVariant = tokens.subtleText,
+            outline = tokens.glassBorderTop,
+            outlineVariant = tokens.glassBorderBottom,
+            error = tokens.neonCoral
+        )
+    } else {
+        lightColorScheme(
+            primary = tokens.neonCyan,
+            onPrimary = Color.White,
+            primaryContainer = lerp(Color.White, tokens.neonCyan, 0.18f),
+            onPrimaryContainer = lerp(Color(0xFF062018), tokens.neonCyan, 0.3f),
+            secondary = tokens.neonIndigo,
+            onSecondary = Color.White,
+            secondaryContainer = lerp(Color.White, tokens.neonIndigo, 0.18f),
+            onSecondaryContainer = Color(0xFF115E59),
+            tertiary = tokens.neonMint,
+            background = tokens.baseBackground,
+            onBackground = Color(0xFF0D201A),
+            surface = Color.White,
+            onSurface = Color(0xFF0D201A),
+            surfaceVariant = lerp(Color(0xFFE5EEEA), tokens.neonCyan, 0.08f),
+            onSurfaceVariant = tokens.subtleText,
+            outline = Color(0xFF8AA49A),
+            outlineVariant = Color(0xFFC5D6CF),
+            error = tokens.neonCoral
+        )
+    }
+
     CompositionLocalProvider(LocalNexaGlass provides tokens) {
         MaterialTheme(
-            colorScheme = if (darkTheme) NexaDarkColorScheme else NexaLightColorScheme,
+            colorScheme = colorScheme,
             typography = NexaTypography,
             content = content
         )

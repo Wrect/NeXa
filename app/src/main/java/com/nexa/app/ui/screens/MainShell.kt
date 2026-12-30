@@ -182,15 +182,14 @@ fun MainShell(
 
     val navTabs = if (workspace == Workspace.PERSONAL) {
         listOf(
-            MainTab.TASKS to "Tasks",
+            MainTab.TASKS to "Today",
             MainTab.GOALS to "Goals",
-            MainTab.DETOX to "Detox",
-            MainTab.RECORDS to "Records",
-            MainTab.SETTINGS to "Settings"
+            MainTab.PERSONAL_NOTES to "Notes",
+            MainTab.DETOX to "Detox"
         )
     } else {
         listOf(
-            MainTab.TASKS to "Tasks",
+            MainTab.TASKS to "Today",
             MainTab.RECORDS to "Perf",
             MainTab.SETTINGS to "Settings"
         )
@@ -200,196 +199,198 @@ fun MainShell(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                if (activeTab != MainTab.PERSONAL_NOTES) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .nexaGlassPanel(shape = RoundedCornerShape(18.dp), strong = true)
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(g.neonCyan, g.neonIndigo)
-                                            )
-                                        )
-                                )
-                                Text(
-                                    text = "NEXA",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 2.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(g.neonCyan)
+                        )
+                        Text(
+                            text = "NEXA",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 2.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
 
-                            // Sleek futuristic glass segmented workspace toggle
-                            Row(
+                    // Sleek Obsidian & Emerald segmented workspace switch
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (g.isDark) Color(0x8808120F) else Color(0x140D201A))
+                            .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.32f), RoundedCornerShape(999.dp))
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Workspace.entries.forEach { ws ->
+                            val selected = workspace == ws
+                            Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (g.isDark) Color(0xCC0A101C) else Color(0x180F172A))
-                                    .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                                    .padding(2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    .background(
+                                        if (selected) g.neonCyan else Color.Transparent
+                                    )
+                                    .clickable { viewModel.setWorkspace(ws) }
+                                    .padding(horizontal = 11.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Workspace.entries.forEach { ws ->
-                                    val selected = workspace == ws
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(
-                                                if (selected) {
-                                                    Brush.horizontalGradient(listOf(g.neonCyan, g.neonIndigo))
-                                                } else {
-                                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                                }
-                                            )
-                                            .clickable { viewModel.setWorkspace(ws) }
-                                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = ws.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontSize = 11.sp,
-                                            color = if (selected) {
-                                                if (g.isDark) Color(0xFF04111E) else Color.White
-                                            } else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = ws.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontSize = 11.sp,
+                                    color = if (selected) {
+                                        if (g.isDark) Color(0xFF041A12) else Color.White
+                                    } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
                             }
+                        }
+                    }
 
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (workspace == Workspace.PERSONAL) {
                             Box(
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(if (g.isDark) Color(0xFF131D30) else Color(0x1A0F172A))
-                                    .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.35f), CircleShape)
-                                    .clickable { viewModel.setDarkTheme(!settings.isDarkTheme) },
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (activeTab == MainTab.RECORDS) g.neonCyan.copy(alpha = 0.18f) else Color.Transparent)
+                                    .border(
+                                        0.75.dp,
+                                        if (activeTab == MainTab.RECORDS) g.neonCyan.copy(alpha = 0.45f) else g.glassBorderTop.copy(alpha = 0.25f),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { viewModel.setActiveTab(MainTab.RECORDS) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (settings.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    contentDescription = "Toggle Theme",
-                                    tint = if (settings.isDarkTheme) g.neonAmber else g.neonIndigo,
+                                    imageVector = Icons.Default.Analytics,
+                                    contentDescription = "Records",
+                                    tint = if (activeTab == MainTab.RECORDS) g.neonCyan else g.subtleText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (activeTab == MainTab.SETTINGS) g.neonCyan.copy(alpha = 0.18f) else Color.Transparent)
+                                    .border(
+                                        0.75.dp,
+                                        if (activeTab == MainTab.SETTINGS) g.neonCyan.copy(alpha = 0.45f) else g.glassBorderTop.copy(alpha = 0.25f),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { viewModel.setActiveTab(MainTab.SETTINGS) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings",
+                                    tint = if (activeTab == MainTab.SETTINGS) g.neonCyan else g.subtleText,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-
-                        // Prominent compact glass Personal Notes bar
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .nexaGlassPanel(
-                                    shape = RoundedCornerShape(11.dp),
-                                    strong = false,
-                                    accentBorder = g.neonCyan.copy(alpha = 0.55f)
-                                )
-                                .clickable { viewModel.setActiveTab(MainTab.PERSONAL_NOTES) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (g.isDark) Color(0x4014231F) else Color(0x120D201A))
+                                .border(0.75.dp, g.glassBorderTop.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                                .clickable { viewModel.setDarkTheme(!settings.isDarkTheme) },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Default.Notes,
-                                    contentDescription = null,
-                                    tint = g.neonCyan,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Personal Notes (${personalNotes.size}) · Quick Notes, Rants & Ideas",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
                             Icon(
-                                Icons.Default.ArrowForward,
-                                contentDescription = "Open Personal Notes",
-                                tint = g.neonCyan,
-                                modifier = Modifier.size(14.dp)
+                                imageVector = if (settings.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = "Toggle Theme",
+                                tint = if (settings.isDarkTheme) g.neonAmber else g.neonIndigo,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
             },
             bottomBar = {
-                if (activeTab != MainTab.PERSONAL_NOTES) {
-                    Box(
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .height(58.dp)
+                            .nexaGlassPanel(
+                                shape = RoundedCornerShape(22.dp),
+                                strong = true,
+                                accentBorder = g.neonCyan.copy(alpha = 0.30f)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
-                                .nexaGlassPanel(
-                                    shape = RoundedCornerShape(20.dp),
-                                    strong = true,
-                                    accentBorder = g.neonCyan.copy(alpha = 0.35f)
+                        navTabs.forEach { (tab, label) ->
+                            val selected = activeTab == tab
+                            val icon = when (tab) {
+                                MainTab.TASKS -> Icons.Default.CheckCircle
+                                MainTab.GOALS -> Icons.Default.Flag
+                                MainTab.DETOX -> Icons.Default.SelfImprovement
+                                MainTab.RECORDS -> Icons.Default.Analytics
+                                MainTab.SETTINGS -> Icons.Default.Settings
+                                MainTab.PERSONAL_NOTES -> Icons.Default.Notes
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(
+                                        if (selected) g.neonCyan.copy(alpha = 0.16f) else Color.Transparent
+                                    )
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(
+                                                0.75.dp,
+                                                g.neonCyan.copy(alpha = 0.36f),
+                                                RoundedCornerShape(17.dp)
+                                            )
+                                        } else Modifier
+                                    )
+                                    .clickable { viewModel.setActiveTab(tab) }
+                                    .padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = if (selected) g.neonCyan else g.subtleText,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            navTabs.forEach { (tab, label) ->
-                                val selected = activeTab == tab
-                                val icon = when (tab) {
-                                    MainTab.TASKS -> Icons.Default.CheckCircle
-                                    MainTab.GOALS -> Icons.Default.Flag
-                                    MainTab.DETOX -> Icons.Default.SelfImprovement
-                                    MainTab.RECORDS -> Icons.Default.Analytics
-                                    MainTab.SETTINGS -> Icons.Default.Settings
-                                    MainTab.PERSONAL_NOTES -> Icons.Default.Notes
-                                }
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) g.neonCyan.copy(alpha = 0.16f) else Color.Transparent
-                                        )
-                                        .clickable { viewModel.setActiveTab(tab) }
-                                        .padding(vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = if (selected) g.neonCyan else g.subtleText,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) g.neonCyan else g.subtleText
-                                    )
-                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) g.neonCyan else g.subtleText
+                                )
                             }
                         }
                     }
@@ -430,6 +431,7 @@ fun MainShell(
                                 dailyAnchors = dailyAnchors,
                                 goals = goalUiModels,
                                 detoxHabits = detoxHabits,
+                                detoxUiModels = detoxUiModels,
                                 personalNotes = personalNotes,
                                 filter = taskFilter,
                                 onSelectDate = viewModel::setSelectedDate,
@@ -449,7 +451,12 @@ fun MainShell(
                                 onDeleteCategory = viewModel::deleteCategory,
                                 onAddAnchor = viewModel::addDailyAnchor,
                                 onDeleteAnchor = viewModel::deleteDailyAnchor,
-                                onOpenPinnedNotes = viewModel::openPersonalNotesPinnedOn
+                                onOpenPinnedNotes = viewModel::openPersonalNotesPinnedOn,
+                                onOpenCheckIn = viewModel::openReviewPopup,
+                                onOpenGoals = { viewModel.setActiveTab(MainTab.GOALS) },
+                                onOpenDetox = { viewModel.setActiveTab(MainTab.DETOX) },
+                                onOpenAllNotes = { viewModel.setActiveTab(MainTab.PERSONAL_NOTES) },
+                                onQuickRollNextDay = { task -> viewModel.quickRollToNextDay(task, selectedDate) }
                             )
                             MainTab.GOALS -> GoalsScreen(
                                 goals = goalUiModels,
@@ -493,6 +500,11 @@ fun MainShell(
                                 onSetUnscheduledOpacity = viewModel::setUnscheduledOpacity,
                                 onSetDarkTheme = viewModel::setDarkTheme,
                                 onSetCompactDensity = viewModel::setCompactDensity,
+                                onSetThemePreset = viewModel::setThemePreset,
+                                onSetCustomAccentHex = viewModel::setCustomAccentHex,
+                                onSetGlassOpacity = viewModel::setGlassOpacity,
+                                onSetAuroraIntensity = viewModel::setAuroraIntensity,
+                                onSetSpecularRimEnabled = viewModel::setSpecularRimEnabled,
                                 onImportJson = onImportJson,
                                 onExportJson = onExportJson
                             )
